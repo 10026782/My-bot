@@ -4236,6 +4236,15 @@ def test_http_forecast_rejects_goals_or_liquidity_in_the_request_body(monkeypatc
 
 
 def test_http_locked_until_date_account_is_locked_until_release_then_only_conditional(monkeypatch):
+    # התאריכים בבדיקה קבועים (2027) — מקבעים את "היום" כדי שהבדיקה לא תישבר כשהזמן עובר
+    import portfolio_lab.accounts_forecast as _af
+
+    class _FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 6, 15)
+
+    monkeypatch.setattr(_af, "date", _FrozenDate)
     tma_api._PL_LIMITER = None
     seed_accounts()
     DB[Tables.FIN_ACCOUNTS][0]["fields"].update({ACF.LIQUIDITY: "locked_until_date", ACF.LIQUID_FROM: "2027-11-28"})

@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 
 from airtable_schema import ProfileFields, Tables
+from core import read_cache
 from core.query_contract import equals
 from tools.airtable_read_adapter import list_records
 
@@ -28,9 +29,16 @@ _AMBIGUITY_PROBE_LIMIT = 3
 
 
 def resolve_profile_record_strict(user_id: str) -> tuple[str | None, str]:
-    """Return ``(profile_record_id | None, reason)``; id only when reason == "ok"."""
+    """Return ``(profile_record_id | None, reason)``; id only when reason == "ok".
+
+    A resolved id is remembered for a few minutes (``core.read_cache``; the lookup is the same Profile row every time and every permission filter asks for it); a failed,
+    empty, missing or ambiguous resolution is never remembered, so it is re-checked — and fails closed — on the next call."""
     if not user_id or not str(user_id).strip():
         return None, EMPTY_ID
+    key = ("owner-profile", list_records, str(user_id).strip().casefold())
+    cached = read_cache.get(key, read_cache.owner_ttl())
+    if cached is not None:
+        return cached, RESOLVED
     try:
         records = list_records(
             Tables.PROFILE,
@@ -50,6 +58,7 @@ def resolve_profile_record_strict(user_id: str) -> tuple[str | None, str]:
             user_id, len(ids),
         )
         return None, AMBIGUOUS
+    read_cache.put(key, ids[0], read_cache.owner_ttl())
     return ids[0], RESOLVED
 
 

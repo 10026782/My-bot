@@ -37,8 +37,16 @@ def wide_reads(limit: int = _WIDE_ROWS):
 
 
 def _read(table: str, formula: str = "") -> list[dict]:
+    """One table read, remembered for a short time (``core.read_cache``: any write through the gateway invalidates it) — a screen asks for the same few tables several times."""
+    from core import read_cache
     from tools.airtable_read_adapter import list_records
-    return list_records(table, formula, max_records=_ROW_LIMIT.get(), paginate=True)
+    key = ("fcc-read", list_records, table, str(formula), _ROW_LIMIT.get())
+    cached = read_cache.get(key, read_cache.read_ttl())
+    if cached is not None:
+        return cached
+    rows = list_records(table, formula, max_records=_ROW_LIMIT.get(), paginate=True)
+    read_cache.put(key, rows, read_cache.read_ttl())
+    return rows
 
 
 def _record_fields(table: str, record_id: str) -> dict:

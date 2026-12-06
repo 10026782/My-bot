@@ -760,6 +760,7 @@
         "tma-frontend/src/lib/fccLoanTimeline.ts",
         "tma-frontend/src/components/FccLoanTimeline.tsx",
         "core/financial_control/commute.py",
+        "core/read_cache.py",
         "tma-frontend/src/lib/fccCommute.ts",
         "tma-frontend/src/components/FccCommute.tsx"
       ],
@@ -785,6 +786,7 @@
         "tma-frontend/src/lib/fccRefinance.test.ts",
         "tma-frontend/src/lib/fccLoanTimeline.test.ts",
         "test_fcc_commute.py",
+        "test_read_cache.py",
         "tma-frontend/src/lib/fccCommute.test.ts"
       ],
       "canonical_docs": [],
