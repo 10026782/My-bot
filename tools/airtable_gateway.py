@@ -415,6 +415,15 @@ def _audit_log(
 # Public write API
 # ══════════════════════════════════════════════════════════════════
 
+def _invalidate_read_cache() -> None:
+    """A write is about to happen: whatever the in-process read cache holds is stale from now (a failed write invalidates too — never the other way round)."""
+    try:
+        from core import read_cache
+        read_cache.bump()
+    except Exception:                      # noqa: BLE001 — the cache must never block a write
+        pass
+
+
 def airtable_patch(
     table: str,
     record_id: str,
@@ -428,6 +437,7 @@ def airtable_patch(
     normalize → validate → audit → httpx PATCH
     Returns True on success.
     """
+    _invalidate_read_cache()
     fields = normalize_airtable_fields(table, fields)
     clean, errors = validate_airtable_fields(table, fields)
 
@@ -504,6 +514,7 @@ def airtable_create(
     Returns the full Airtable record dict or None.  With return_outcome=True,
     returns an explicit created/failed/outcome_unknown classification.
     """
+    _invalidate_read_cache()
     def outcome(status: str, record: dict | None = None, error: str = ""):
         return AirtableCreateOutcome(status, record, error) if return_outcome else record
 
@@ -815,6 +826,7 @@ def at_upsert(
 
 def airtable_delete(table: str, record_id: str, source: str = "unknown") -> bool:
     """DELETE an existing Airtable record. Returns True on success."""
+    _invalidate_read_cache()
     try:
         r = httpx.delete(
             f"{_at_url(table)}/{record_id}",
