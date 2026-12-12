@@ -2,8 +2,8 @@
 """
 test_startup_migrations.py — migrations at server start (free-plan support)
 
-Covers core/startup_migrations.py (gunicorn on_starting hook),
-core.database_migrations.apply_migrations() (per-file transaction +
+Covers the startup hook in core/database_migrations.py (gunicorn
+on_starting -> on_starting_hook / run_startup_migrations), apply_migrations() (per-file transaction +
 transaction-scoped advisory lock) and the run_migrations() connection-leak
 fix. Fake connections only, except section 9, which runs the real
 migrations twice against DATABASE_URL when one is configured (CI's
@@ -25,8 +25,8 @@ _DB_ENV_KEYS = (
 _REAL_DATABASE_URL = os.environ.get("DATABASE_URL")
 
 _pre_import_modules = set(sys.modules)
-import core.startup_migrations as sm  # noqa: E402
 import core.database_migrations as dm  # noqa: E402
+sm = dm  # the startup hook lives in the same module
 import core.database as cdb  # noqa: E402
 _new_modules_from_import = set(sys.modules) - _pre_import_modules
 
@@ -95,7 +95,7 @@ MIGRATION_FILES = dm.migration_files()
 # 0. Import boundary
 # ══════════════════════════════════════════════════════════════════
 print("\n── import boundary ────────────────────")
-chk("importing core.startup_migrations does not import psycopg2",
+chk("importing core.database_migrations does not import psycopg2",
     "psycopg2" not in _new_modules_from_import or "psycopg2" in _pre_import_modules)
 chk("there are migration files to apply", len(MIGRATION_FILES) > 0)
 
@@ -250,9 +250,9 @@ with open("gunicorn.conf.py") as f:
 chk("gunicorn.conf.py defines on_starting", callable(ns.get("on_starting")))
 chk("gunicorn.conf.py still pins workers = 1", ns.get("workers") == 1)
 chk("gunicorn.conf.py still defines post_worker_init", callable(ns.get("post_worker_init")))
-with patch("core.startup_migrations.on_starting_hook") as m_hook:
+with patch("core.database_migrations.on_starting_hook") as m_hook:
     ns["on_starting"](object())
-chk("on_starting calls core.startup_migrations.on_starting_hook", m_hook.call_count == 1)
+chk("on_starting calls core.database_migrations.on_starting_hook", m_hook.call_count == 1)
 
 
 # ══════════════════════════════════════════════════════════════════

@@ -15,7 +15,7 @@
 מצב נוכחי: PR פתוח (לא ממוזג); קוד + בדיקות (`test_startup_migrations.py`) בלבד — לא אומתה פריסה.
 
 - **למה**: Pre-Deploy Command של Render זמין רק בתכניות בתשלום; בתכנית החינמית מסד נתונים חדש (Neon) לא היה מקבל טבלאות.
-- **מה**: `core/startup_migrations.py` נקרא מ-`on_starting` ב-`gunicorn.conf.py` ומריץ את אותן הגירות אידמפוטנטיות פעם אחת ב-master, לפני ה-fork ולפני פתיחת הפורט, על חיבור ייעודי. כל קובץ בטרנזקציה משלו תחת `pg_advisory_xact_lock`. ברירת מחדל fail-open; `STARTUP_MIGRATIONS_STRICT=1` / `STARTUP_MIGRATIONS=0`. תוקנה גם דליפת חיבור ב-`run_migrations()`.
+- **מה**: `on_starting_hook` ב-`core/database_migrations.py` נקרא מ-`on_starting` ב-`gunicorn.conf.py` ומריץ את אותן הגירות אידמפוטנטיות פעם אחת ב-master, לפני ה-fork ולפני פתיחת הפורט, על חיבור ייעודי. כל קובץ בטרנזקציה משלו תחת `pg_advisory_xact_lock`. ברירת מחדל fail-open; `STARTUP_MIGRATIONS_STRICT=1` / `STARTUP_MIGRATIONS=0`. תוקנה גם דליפת חיבור ב-`run_migrations()`.
 - **צעדים הבאים**: ביקורת → merge → deploy → אימות בלוג Render ש-`[startup-migrations] OK` מופיע → רק אז מעבר לתכנית החינמית.
 
 ## DECISION-HUB-INSIGHT-1 — `/decision from-insight` (PR1 מתוך SPEC_Insight_to_Decision_to_Task) — CODE DONE, NOT VERIFIED IN PROD — 13/10/2026

@@ -72,7 +72,8 @@ def post_worker_init(worker):
 # instance types; this makes a fresh database get its tables either way, and
 # is a harmless no-op re-run while the pre-deploy command is still wired.
 # Fail-open by default (logs CRITICAL, server still starts) — see
-# core/startup_migrations.py for STARTUP_MIGRATIONS / STARTUP_MIGRATIONS_STRICT.
+# core/database_migrations.py ("Startup migrations") for STARTUP_MIGRATIONS /
+# STARTUP_MIGRATIONS_STRICT.
 def on_starting(server):
-    from core.startup_migrations import on_starting_hook
+    from core.database_migrations import on_starting_hook
     on_starting_hook()

@@ -353,7 +353,7 @@ app = Flask(__name__)
 
 # Phase 4B0.1A/B — Verify atomic claims health.
 # Migrations run before this module is imported by the worker: from gunicorn's
-# on_starting hook (core/startup_migrations.py — works on every Render plan),
+# on_starting hook (core/database_migrations.py — works on every Render plan),
 # and, while it is still wired on a paid plan, also from the Render Pre-Deploy
 # Command `python -m core.predeploy` (migrations + Emergency Stop preflight).
 # This checks health only.
