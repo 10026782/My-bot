@@ -91,6 +91,8 @@ SETUP_WEBHOOK=1 python3 app.py
 
 **Pre-Deploy Command:** `core/predeploy.py` runs PostgreSQL migrations (`core/database_migrations.py::run_migrations()`, Phase 4B0.1A atomic coordination if `FEATURE_ATOMIC_CLAIMS=true`) and, only if those succeed, the Emergency Stop preflight (`core/emergency_stop_preflight.py`). Blocks deploy if either stage fails. Idempotent — safe to run repeatedly on each deploy. See `docs/PHASE_4B0_1C_STAGING_WIRING.md` for more details.
 
+**Startup migrations (any plan, 12/12/2026):** Render's Pre-Deploy Command exists only on paid instance types. The same idempotent migrations also run from gunicorn's `on_starting` hook (`gunicorn.conf.py` → `core/startup_migrations.py`), once in the master before the worker forks and before the port is bound, so the schema exists on the free plan too. Fail-open by default (CRITICAL log, the server still starts); `STARTUP_MIGRATIONS_STRICT=1` aborts the start instead, `STARTUP_MIGRATIONS=0` disables it. The Emergency Stop preflight runs only in the Pre-Deploy Command. While the Pre-Deploy Command is still wired, both run; that is a harmless re-run.
+
 **Live verification (2026-08-28):** the three corrections above, plus `FEATURE_ATOMIC_CLAIMS=true` and `DATABASE_URL` both being set in production (PostgreSQL is **required** today, not staging-only), were confirmed via a read-only `GET /v1/services` / `GET /v1/services/{id}/env-vars` call against the Render API (service `srv-d80ehsf7f7vs73cq5rn0`, plan `starter`, region `virginia`). No Render configuration was changed to obtain this. Full detail: `docs/operations/ORACLE_MIGRATION_M0.md`.
 
 For current environment checks, run `python3 scripts/render_env_verify.py --service-id <srv-id>`.

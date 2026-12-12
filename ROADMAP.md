@@ -1,6 +1,14 @@
 # BOSS Bot — ROADMAP
 
-עודכן: 02/11/2026
+עודכן: 12/12/2026
+
+## DB-STARTUP-MIGRATIONS — הגירות Postgres בעליית השרת (תמיכה בתכנית החינמית של Render) — CODE DONE, NOT VERIFIED IN PROD — 12/12/2026
+
+מצב נוכחי: PR פתוח (לא ממוזג); קוד + בדיקות (`test_startup_migrations.py`) בלבד — לא אומתה פריסה.
+
+- **למה**: Pre-Deploy Command של Render זמין רק בתכניות בתשלום; בתכנית החינמית מסד נתונים חדש (Neon) לא היה מקבל טבלאות.
+- **מה**: `core/startup_migrations.py` נקרא מ-`on_starting` ב-`gunicorn.conf.py` ומריץ את אותן הגירות אידמפוטנטיות פעם אחת ב-master, לפני ה-fork ולפני פתיחת הפורט, על חיבור ייעודי. כל קובץ בטרנזקציה משלו תחת `pg_advisory_xact_lock`. ברירת מחדל fail-open; `STARTUP_MIGRATIONS_STRICT=1` / `STARTUP_MIGRATIONS=0`. תוקנה גם דליפת חיבור ב-`run_migrations()`.
+- **צעדים הבאים**: ביקורת → merge → deploy → אימות בלוג Render ש-`[startup-migrations] OK` מופיע → רק אז מעבר לתכנית החינמית.
 
 ## TMA-TASKS-1 — יצירת משימות חוזרות / עם מועד אחרון ב"העבודה שלי" + שיקוף ב-Boss Daily — CODE DONE, NOT VERIFIED IN PROD — 02/11/2026
 
