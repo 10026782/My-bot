@@ -15,7 +15,11 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-_pool: Optional[object] = None  # psycopg2.pool.SimpleConnectionPool
+_pool: Optional[object] = None  # psycopg2.pool.ThreadedConnectionPool
+
+# How many times get_conn() may discard a dead pooled connection and try
+# again before giving up (returning None, i.e. fail closed).
+_GET_CONN_ATTEMPTS = 2
 
 
 def get_pool():
@@ -44,7 +48,7 @@ def get_pool():
     db_url = os.getenv("DATABASE_URL")
     if db_url:
         try:
-            _pool = pool.SimpleConnectionPool(
+            _pool = pool.ThreadedConnectionPool(
                 1, 5,
                 db_url,
                 connect_timeout=5
@@ -67,7 +71,7 @@ def get_pool():
         return None
 
     try:
-        _pool = pool.SimpleConnectionPool(
+        _pool = pool.ThreadedConnectionPool(
             1, 5,
             host=host,
             port=int(port),
@@ -83,16 +87,59 @@ def get_pool():
         return None
 
 
+def _is_usable(conn) -> bool:
+    """
+    True if a pooled connection is still alive.
+
+    Neon scales an idle compute to zero after ~5 minutes and that closes
+    every open connection; Render/Neon proxies also drop idle TCP
+    connections. A connection that sat in the pool through that is dead,
+    and the first query on it raises OperationalError. One `SELECT 1` round
+    trip catches it before the caller uses it. The ping's implicit
+    transaction is rolled back so the connection is handed out idle.
+    """
+    if conn is None or getattr(conn, "closed", 1):
+        return False
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1")
+        conn.rollback()
+        return True
+    except Exception as e:  # noqa: BLE001 — any failure means "don't use it"
+        logger.warning(f"Discarding dead pooled PostgreSQL connection: {type(e).__name__}: {e}")
+        return False
+
+
+def _discard(pool, conn) -> None:
+    """Return a connection to the pool closed, so the pool forgets it."""
+    try:
+        pool.putconn(conn, close=True)
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Failed to discard connection: {e}")
+
+
 def get_conn():
-    """Get a connection from the pool. Returns None if pool unavailable."""
+    """
+    Get a live connection from the pool. Returns None if the pool is
+    unavailable or no live connection could be obtained (callers fail
+    closed on None).
+    """
     pool = get_pool()
     if pool is None:
         return None
-    try:
-        return pool.getconn()
-    except Exception as e:
-        logger.error(f"Failed to get connection from pool: {e}")
-        return None
+    for attempt in range(1, _GET_CONN_ATTEMPTS + 1):
+        try:
+            conn = pool.getconn()
+        except Exception as e:
+            logger.error(f"Failed to get connection from pool: {e}")
+            return None
+        if _is_usable(conn):
+            return conn
+        _discard(pool, conn)
+    logger.error(
+        f"No live PostgreSQL connection after {_GET_CONN_ATTEMPTS} attempts — database unreachable?"
+    )
+    return None
 
 
 def release_conn(conn):
@@ -103,4 +150,8 @@ def release_conn(conn):
             try:
                 pool.putconn(conn)
             except Exception as e:
+                # putconn() rolls back an unfinished transaction; on a broken
+                # connection that raises BEFORE the pool forgets it, which
+                # would leak the slot. Close it instead so the slot is freed.
                 logger.error(f"Failed to release connection: {e}")
+                _discard(pool, conn)
