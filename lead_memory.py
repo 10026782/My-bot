@@ -139,6 +139,11 @@ class LeadMemory:
                 logger.info(f"[LeadMemory] flush_all: {saved} leads saved")
             return saved
 
+    def has_dirty(self) -> bool:
+        """יש ליד ששינויים שלו עדיין לא נשמרו? בדיקה בזיכרון בלבד, בלי רשת."""
+        with self._lock:
+            return any(state.dirty for state in self._store.values())
+
     def all_active(self) -> list[LeadState]:
         with self._lock:
             return list(self._store.values())
@@ -222,6 +227,44 @@ def job_flush_lead_memory():
     except ImportError:
         pass
     lead_memory.flush_all()
+
+
+def flush_lead_memory_on_shutdown() -> int:
+    """שמירה אחרונה כשהשרת נכבה. נקרא מ-worker_exit ב-gunicorn.conf.py.
+
+    בתכנית החינמית של Render השרת נרדם אחרי 15 דקות בלי פניות, ומה שבזיכרון
+    נמחק. ה-safety-net של כל 10 דקות לא מספיק: שינויים מהדקות האחרונות לפני
+    השינה הולכים לאיבוד. כאן שומרים אותם פעם אחת, בדיוק כמו המשימה המתוזמנת:
+    אותו flush_all, אותו דגל LEAD_MEMORY, ואותו EMERGENCY_STOP_AUTOMATION
+    (נכשל סגור, כמו scheduler._automation_guard).
+
+    סדר הבדיקות מכוון: קודם בדיקה בזיכרון בלבד, כדי שכיבוי בלי שינויים לא
+    יקרא דגלים ולא יעיר את מסד הנתונים. לעולם לא זורק: כיבוי לא נחסם בגלל שמירה.
+    """
+    try:
+        if not lead_memory.has_dirty():
+            return 0
+        try:
+            from feature_flags import is_enabled  # type: ignore
+        except ImportError:
+            is_enabled = None
+        if is_enabled is not None:
+            if not is_enabled("LEAD_MEMORY"):
+                return 0
+            try:
+                stopped = is_enabled("EMERGENCY_STOP_AUTOMATION")
+            except Exception as exc:  # noqa: BLE001 — fail closed, like _automation_guard
+                logger.error("[LeadMemory] shutdown flush: failed to read EMERGENCY_STOP_AUTOMATION: %s", exc)
+                stopped = True
+            if stopped:
+                logger.warning("[LeadMemory] shutdown flush skipped — EMERGENCY_STOP_AUTOMATION active")
+                return 0
+        saved = lead_memory.flush_all()
+        logger.info("[LeadMemory] shutdown flush: %d leads saved", saved)
+        return saved
+    except Exception as exc:  # noqa: BLE001 — never block shutdown
+        logger.error("[LeadMemory] shutdown flush failed: %s", exc, exc_info=True)
+        return 0
 
 
 # ── Self-tests ────────────────────────────────────

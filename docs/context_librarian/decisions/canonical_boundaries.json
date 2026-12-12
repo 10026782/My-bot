@@ -1803,6 +1803,47 @@
           "runtime_consumed": true
         }
       }
+    },
+    {
+      "id": "decision.tma_wake_fetch_helper",
+      "name": "Mini-app wake-up fetch helper",
+      "type": "decision",
+      "status": "active",
+      "authority_level": "implementation_note",
+      "source_of_truth": {
+        "is_authority": false,
+        "scope": "frontend fetch wrapper that waits for the Render free-plan wake-up and retries only when safe (reads always; writes only on a non-JSON gateway response that never reached the app)",
+        "precedence": "no authority over any layer, endpoint, write path, or approval; backend writers and their registry rows stay the only authorities"
+      },
+      "owner": "governance",
+      "code_paths": [
+        "tma-frontend/src/lib/wakeFetch.ts"
+      ],
+      "test_paths": [
+        "tma-frontend/src/lib/wakeFetch.test.ts"
+      ],
+      "canonical_docs": [],
+      "production_evidence": [],
+      "feature_flags": [],
+      "valid_from": "2026-12-12",
+      "last_verified_commit": "081eb5ad7fb5f160a9c52d6ce645df7070901ec2",
+      "confidence": 0.9,
+      "notes": [
+        "Registered to resolve OWNER_DECISION_REQUIRED on PR #1415 (FREE-PLAN-SLEEP-1).",
+        "Owner approved registration as a separate non-authority entry on 2026-12-12.",
+        "Follows the decision.command_center_presentation_helper precedent.",
+        "The test file carries no authority."
+      ],
+      "extensions": {
+        "context_librarian.registration": {
+          "classification": "REGISTER_SUPPORTING",
+          "role": "frontend_network_helper",
+          "authority": false,
+          "purpose": "Keep the mini-app usable while the free-plan server wakes from sleep, without re-sending writes the server may already have received.",
+          "runtime_consumed": true
+        }
+      },
+      "last_observed_commit": "081eb5ad7fb5f160a9c52d6ce645df7070901ec2"
     }
   ],
   "edges": [
