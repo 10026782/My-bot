@@ -24,3 +24,10 @@ that approved the implementation and its single owner.
 | `core/task_writer.py` | `TaskWriteRejected` | tasks | `decision.task_golden_writer` |
 | `test_task_golden_writer.py` | `<module>` | tasks | `decision.task_golden_writer` |
 | `core/financial_control/writer.py` | `<module>` | financial_control | `decision.fcc_slice1_write_planner` |
+| `adapters/postgres_emergency_stop_store.py` | `<module>` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
+| `adapters/postgres_emergency_stop_store.py` | `PostgresEmergencyStopStore` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
+| `adapters/postgres_emergency_stop_store.py` | `write` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
+| `test_emergency_stop_store_selection.py` | `<module>` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
+| `test_emergency_stop_store_selection.py` | `FakeStore` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
+| `test_emergency_stop_store_selection.py` | `write` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
+| `test_postgres_emergency_stop_store.py` | `<module>` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
