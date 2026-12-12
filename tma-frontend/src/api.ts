@@ -1,5 +1,6 @@
 import type {
   FccCommute, FccCommuteEvaluation, FccCommuteOfferBody, FccCommuteRouteBody, FccCommuteSettingsBody, FccCommuteTripBody, FccConsumption, FccLoanSchedulePreview, FccRefinance, FccRefinanceBody, FundingPlan, FundingRequestBody, ProjectsResponse, DashboardResponse, LeadsResponse, LeadDetail, ActivityResponse, ApprovalsResponse, FinancePulse, AssetsResponse, Asset, SystemHealth, GameToday, GameCheckin, CheckinTask, OwnerControlCenter, AuthResponse, Venture, VenturesResponse, MarketingStatusResponse, CommandCenterResponse, MyWorkResponse, NewTaskInput, FccOverview, FccAccountsView, FccNetWorth, FccCashflow, FccImportPreview, FccImportRun, FccClassifyView, FccRuleView, FccAccountsForecast, FccForecastParams, FccScenarios, FccTurn, PortfolioLabParams, PortfolioLabView, PaceParams, PaceView, StressParams, StressView } from "./types";
+import { wakeFetch } from "./lib/wakeFetch";
 
 const BASE = (import.meta.env.VITE_API_URL as string) ?? "";
 const DEV_ID = (import.meta.env.VITE_DEV_TELEGRAM_ID as string) ?? "";
@@ -41,13 +42,13 @@ async function throwApiError(r: Response, fallback: string): Promise<never> {
 }
 
 export async function fetchProjects(): Promise<ProjectsResponse> {
-  const r = await fetch(`${BASE}/api/projects`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/projects`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<ProjectsResponse>;
 }
 
 export async function fetchMarketingStatus(): Promise<MarketingStatusResponse> {
-  const r = await fetch(`${BASE}/api/marketing/demands`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/marketing/demands`, { headers: authHeaders() });
   if (!r.ok) await throwApiError(r, `API ${r.status}`);
   return r.json() as Promise<MarketingStatusResponse>;
 }
@@ -55,7 +56,7 @@ export async function fetchMarketingStatus(): Promise<MarketingStatusResponse> {
 export async function fetchTmaAuth(): Promise<AuthResponse | null> {
   const initData = window.Telegram?.WebApp?.initData ?? "";
   if (!initData) return null;
-  const r = await fetch(`${BASE}/api/tma/auth`, {
+  const r = await wakeFetch(`${BASE}/api/tma/auth`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ initData }),
@@ -65,7 +66,7 @@ export async function fetchTmaAuth(): Promise<AuthResponse | null> {
 }
 
 export async function fetchDashboard(slug: string): Promise<DashboardResponse> {
-  const r = await fetch(`${BASE}/api/projects/${slug}/dashboard`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/projects/${slug}/dashboard`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<DashboardResponse>;
 }
@@ -88,19 +89,19 @@ export async function fetchLeads(
   if (opts?.experience_status) params.set("experience_status", opts.experience_status);
   if (opts?.date_range && opts.date_range !== "all") params.set("date_range", opts.date_range);
   const qs = params.toString();
-  const r = await fetch(`${BASE}/api/leads${qs ? `?${qs}` : ""}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/leads${qs ? `?${qs}` : ""}`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<LeadsResponse>;
 }
 
 export async function fetchLead(leadId: string): Promise<LeadDetail> {
-  const r = await fetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<LeadDetail>;
 }
 
 export async function askAI(contextId: string, question: string): Promise<string> {
-  const r = await fetch(`${BASE}/api/ai/ask`, {
+  const r = await wakeFetch(`${BASE}/api/ai/ask`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ context: "lead_card", context_id: contextId, question }),
@@ -111,7 +112,7 @@ export async function askAI(contextId: string, question: string): Promise<string
 }
 
 export async function createFollowup(leadId: string, note: string): Promise<void> {
-  const r = await fetch(`${BASE}/api/followup`, {
+  const r = await wakeFetch(`${BASE}/api/followup`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ lead_id: leadId, note }),
@@ -120,7 +121,7 @@ export async function createFollowup(leadId: string, note: string): Promise<void
 }
 
 export async function fetchApprovals(): Promise<ApprovalsResponse> {
-  const r = await fetch(`${BASE}/api/approvals`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/approvals`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<ApprovalsResponse>;
 }
@@ -130,7 +131,7 @@ export async function actOnApproval(
   action: "approve" | "reject",
   note?: string,
 ): Promise<void> {
-  const r = await fetch(`${BASE}/api/approvals/${encodeURIComponent(approvalId)}`, {
+  const r = await wakeFetch(`${BASE}/api/approvals/${encodeURIComponent(approvalId)}`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ action, note: note ?? "" }),
@@ -139,7 +140,7 @@ export async function actOnApproval(
 }
 
 export async function bulkApprove(): Promise<{ approved: number; skipped: number }> {
-  const r = await fetch(`${BASE}/api/approvals/bulk`, {
+  const r = await wakeFetch(`${BASE}/api/approvals/bulk`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({}),
@@ -149,13 +150,13 @@ export async function bulkApprove(): Promise<{ approved: number; skipped: number
 }
 
 export async function fetchAssets(): Promise<AssetsResponse> {
-  const r = await fetch(`${BASE}/api/assets`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/assets`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<AssetsResponse>;
 }
 
 export async function fetchAsset(assetId: string): Promise<Asset> {
-  const r = await fetch(`${BASE}/api/assets/${encodeURIComponent(assetId)}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/assets/${encodeURIComponent(assetId)}`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<Asset>;
 }
@@ -170,7 +171,7 @@ export async function updateAsset(
     "Ownership %": number;
   }>,
 ): Promise<void> {
-  const r = await fetch(`${BASE}/api/assets/${encodeURIComponent(assetId)}`, {
+  const r = await wakeFetch(`${BASE}/api/assets/${encodeURIComponent(assetId)}`, {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(fields),
@@ -179,32 +180,32 @@ export async function updateAsset(
 }
 
 export async function fetchFinancePulse(): Promise<FinancePulse> {
-  const r = await fetch(`${BASE}/api/finance/pulse`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/finance/pulse`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<FinancePulse>;
 }
 
 export async function fetchActivity(domain?: string): Promise<ActivityResponse> {
   const params = domain ? `?domain=${encodeURIComponent(domain)}` : "";
-  const r = await fetch(`${BASE}/api/activity${params}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/activity${params}`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<ActivityResponse>;
 }
 
 export async function fetchHealth(): Promise<SystemHealth> {
-  const r = await fetch(`${BASE}/api/health`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/health`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<SystemHealth>;
 }
 
 export async function fetchOwnerControlCenter(): Promise<OwnerControlCenter> {
-  const r = await fetch(`${BASE}/api/owner/control-center`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/owner/control-center`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<OwnerControlCenter>;
 }
 
 export async function fetchCommandCenter(): Promise<CommandCenterResponse> {
-  const r = await fetch(`${BASE}/api/owner/command-center`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/owner/command-center`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -214,7 +215,7 @@ export async function fetchCommandCenter(): Promise<CommandCenterResponse> {
 }
 
 export async function fetchMyWork(): Promise<MyWorkResponse> {
-  const r = await fetch(`${BASE}/api/owner/my-work`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/owner/my-work`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -224,7 +225,7 @@ export async function fetchMyWork(): Promise<MyWorkResponse> {
 }
 
 export async function updateTaskStatus(taskId: string, status: "done"): Promise<void> {
-  const r = await fetch(`${BASE}/api/tasks/${encodeURIComponent(taskId)}`, {
+  const r = await wakeFetch(`${BASE}/api/tasks/${encodeURIComponent(taskId)}`, {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ status }),
@@ -233,7 +234,7 @@ export async function updateTaskStatus(taskId: string, status: "done"): Promise<
 }
 
 export async function extendTaskDeadline(taskId: string, dueDate: string): Promise<void> {
-  const r = await fetch(`${BASE}/api/tasks/${encodeURIComponent(taskId)}`, {
+  const r = await wakeFetch(`${BASE}/api/tasks/${encodeURIComponent(taskId)}`, {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ due_date: dueDate }),
@@ -242,7 +243,7 @@ export async function extendTaskDeadline(taskId: string, dueDate: string): Promi
 }
 
 export async function createOwnerTask(input: NewTaskInput): Promise<void> {
-  const r = await fetch(`${BASE}/api/owner/my-work`, {
+  const r = await wakeFetch(`${BASE}/api/owner/my-work`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -251,7 +252,7 @@ export async function createOwnerTask(input: NewTaskInput): Promise<void> {
 }
 
 export async function emergencyStop(action: string): Promise<void> {
-  const r = await fetch(`${BASE}/api/health/emergency`, {
+  const r = await wakeFetch(`${BASE}/api/health/emergency`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ action }),
@@ -270,7 +271,7 @@ export class EmergencyClearConflictError extends Error {
 }
 
 export async function emergencyClear(action: string, expectedOperationId: string): Promise<void> {
-  const r = await fetch(`${BASE}/api/health/emergency/clear`, {
+  const r = await wakeFetch(`${BASE}/api/health/emergency/clear`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ action, expected_operation_id: expectedOperationId }),
@@ -280,13 +281,13 @@ export async function emergencyClear(action: string, expectedOperationId: string
 }
 
 export async function fetchGameToday(): Promise<GameToday> {
-  const r = await fetch(`${BASE}/api/game/today`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/game/today`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<GameToday>;
 }
 
 export async function completeTask(taskId: string): Promise<{ ok: boolean; coins_awarded: number }> {
-  const r = await fetch(`${BASE}/api/game/tasks/${encodeURIComponent(taskId)}/done`, {
+  const r = await wakeFetch(`${BASE}/api/game/tasks/${encodeURIComponent(taskId)}/done`, {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
   });
@@ -295,7 +296,7 @@ export async function completeTask(taskId: string): Promise<{ ok: boolean; coins
 }
 
 export async function updateCheckinTaskStatus(taskId: string, status: string): Promise<void> {
-  const r = await fetch(`${BASE}/api/game/checkin/tasks/${encodeURIComponent(taskId)}`, {
+  const r = await wakeFetch(`${BASE}/api/game/checkin/tasks/${encodeURIComponent(taskId)}`, {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ status }),
@@ -304,7 +305,7 @@ export async function updateCheckinTaskStatus(taskId: string, status: string): P
 }
 
 export async function fetchGameCheckin(): Promise<GameCheckin> {
-  const r = await fetch(`${BASE}/api/game/checkin`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/game/checkin`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<GameCheckin>;
 }
@@ -312,7 +313,7 @@ export async function fetchGameCheckin(): Promise<GameCheckin> {
 export async function saveGameCheckin(
   tasks: CheckinTask[]
 ): Promise<{ ok: boolean; total_xp: number; updated_at: string; updated_by: string }> {
-  const r = await fetch(`${BASE}/api/game/checkin`, {
+  const r = await wakeFetch(`${BASE}/api/game/checkin`, {
     method: "PUT",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ tasks }),
@@ -343,7 +344,7 @@ export async function patchLead(
     experience_status: string;
   }>,
 ): Promise<PatchLeadResult> {
-  const r = await fetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}`, {
+  const r = await wakeFetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}`, {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(fields),
@@ -353,7 +354,7 @@ export async function patchLead(
 }
 
 export async function setLeadOutcome(leadId: string, outcome: string): Promise<void> {
-  const r = await fetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}/outcome`, {
+  const r = await wakeFetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}/outcome`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ outcome }),
@@ -365,7 +366,7 @@ export async function createLeadTask(
   leadId: string,
   task: { title: string; due_date?: string; notes?: string },
 ): Promise<{ id: string }> {
-  const r = await fetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}/task`, {
+  const r = await wakeFetch(`${BASE}/api/leads/${encodeURIComponent(leadId)}/task`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(task),
@@ -376,13 +377,13 @@ export async function createLeadTask(
 
 export async function fetchVentures(stage?: string): Promise<VenturesResponse> {
   const params = stage ? `?stage=${encodeURIComponent(stage)}` : "";
-  const r = await fetch(`${BASE}/api/ventures${params}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/ventures${params}`, { headers: authHeaders() });
   if (!r.ok) await throwApiError(r, `API ${r.status}`);
   return r.json() as Promise<VenturesResponse>;
 }
 
 export async function fetchVenture(ventureId: string): Promise<Venture> {
-  const r = await fetch(`${BASE}/api/ventures/${encodeURIComponent(ventureId)}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/ventures/${encodeURIComponent(ventureId)}`, { headers: authHeaders() });
   if (!r.ok) await throwApiError(r, `API ${r.status}`);
   return r.json() as Promise<Venture>;
 }
@@ -400,7 +401,7 @@ export async function createVenture(
     notes: string;
   }>,
 ): Promise<Venture> {
-  const r = await fetch(`${BASE}/api/ventures`, {
+  const r = await wakeFetch(`${BASE}/api/ventures`, {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(fields),
@@ -423,7 +424,7 @@ export async function updateVenture(
     notes: string;
   }>,
 ): Promise<void> {
-  const r = await fetch(`${BASE}/api/ventures/${encodeURIComponent(ventureId)}`, {
+  const r = await wakeFetch(`${BASE}/api/ventures/${encodeURIComponent(ventureId)}`, {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(fields),
@@ -432,7 +433,7 @@ export async function updateVenture(
 }
 
 export async function fetchFccOverview(): Promise<FccOverview> {
-  const r = await fetch(`${BASE}/api/fcc/overview`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/overview`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -443,7 +444,7 @@ export async function fetchFccOverview(): Promise<FccOverview> {
 
 /** Financial accounts + consolidated value (read-only; owner-only, same gate as the FCC). Errors carry the HTTP status. */
 export async function fetchFccAccounts(): Promise<FccAccountsView> {
-  const r = await fetch(`${BASE}/api/fcc/accounts`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/accounts`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -454,7 +455,7 @@ export async function fetchFccAccounts(): Promise<FccAccountsView> {
 
 /** Unified net worth (read-only; owner-only, same gate as the FCC). Every number is the server's. Errors carry the HTTP status. */
 export async function fetchFccNetWorth(): Promise<FccNetWorth> {
-  const r = await fetch(`${BASE}/api/fcc/net-worth`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/net-worth`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -465,7 +466,7 @@ export async function fetchFccNetWorth(): Promise<FccNetWorth> {
 
 /** Monthly cashflow: income by source vs expenses by category (read-only; owner-only, same gate as the FCC). Errors carry the HTTP status. */
 export async function fetchFccCashflow(months = 6): Promise<FccCashflow> {
-  const r = await fetch(`${BASE}/api/fcc/cashflow?months=${encodeURIComponent(String(months))}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/cashflow?months=${encodeURIComponent(String(months))}`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -476,7 +477,7 @@ export async function fetchFccCashflow(months = 6): Promise<FccCashflow> {
 
 /** Statement import — multipart: the file never leaves the server's memory and is re-sent with each step (the server rebuilds the writes from it). */
 async function importCall<T>(path: string, form: FormData): Promise<T> {
-  const r = await fetch(`${BASE}${path}`, { method: "POST", headers: authHeaders(), body: form });
+  const r = await wakeFetch(`${BASE}${path}`, { method: "POST", headers: authHeaders(), body: form });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) {
     const error = new Error((body as { error?: string; message?: string }).error ?? (body as { message?: string }).message ?? `API ${r.status}`) as Error & { status?: number; body?: unknown };
@@ -489,7 +490,7 @@ async function importCall<T>(path: string, form: FormData): Promise<T> {
 export const postFccImportPreview = (form: FormData): Promise<FccImportPreview> => importCall<FccImportPreview>("/api/fcc/import/preview", form);
 /** Refinance simulation for ONE typed offer (read-only; owner only). The server validates every number. */
 export async function postFccRefinance(body: FccRefinanceBody): Promise<FccRefinance> {
-  const r = await fetch(`${BASE}/api/fcc/loans/refinance`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
+  const r = await wakeFetch(`${BASE}/api/fcc/loans/refinance`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
   const data = (await r.json().catch(() => ({}))) as FccRefinance & { error?: string };
   if (!r.ok) throw new Error(data.error ?? `API ${r.status}`);
   return data;
@@ -500,12 +501,12 @@ export const postFccImportRun = (form: FormData): Promise<FccImportRun> => impor
 /** One-by-one classification of imported expenses without a category. The client names a record and a category; the server chooses the table and the field. */
 export async function fetchFccClassify(skip: string[] = []): Promise<FccClassifyView> {
   const q = skip.length ? `?skip=${encodeURIComponent(skip.slice(0, 60).join(","))}` : "";
-  const r = await fetch(`${BASE}/api/fcc/classify${q}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/classify${q}`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<FccClassifyView>;
 }
 export async function postFccClassify(body: { event_id: string; category: string; apply_same: boolean }): Promise<FccClassifyView> {
-  const r = await fetch(`${BASE}/api/fcc/classify`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
+  const r = await wakeFetch(`${BASE}/api/fcc/classify`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
   const data = (await r.json().catch(() => ({}))) as FccClassifyView & { message?: string; error?: string };
   if (!r.ok) throw new Error(data.message || data.error || `API ${r.status}`);
   return data;
@@ -514,12 +515,12 @@ export async function postFccClassify(body: { event_id: string; category: string
 /** Descriptions (rows of the owner's rules table) waiting for a category: the client names a rule and a category; the server chooses the table and the fields. */
 export async function fetchFccRules(skip: string[] = []): Promise<FccRuleView> {
   const q = skip.length ? `?skip=${encodeURIComponent(skip.slice(0, 60).join(","))}` : "";
-  const r = await fetch(`${BASE}/api/fcc/classify-rules${q}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/classify-rules${q}`, { headers: authHeaders() });
   if (!r.ok) throw new Error(`API ${r.status}`);
   return r.json() as Promise<FccRuleView>;
 }
 export async function postFccRule(body: { rule_id: string; category: string }): Promise<FccRuleView> {
-  const r = await fetch(`${BASE}/api/fcc/classify-rules`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
+  const r = await wakeFetch(`${BASE}/api/fcc/classify-rules`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
   const data = (await r.json().catch(() => ({}))) as FccRuleView & { message?: string; error?: string };
   if (!r.ok) throw new Error(data.message || data.error || `API ${r.status}`);
   return data;
@@ -527,7 +528,7 @@ export async function postFccRule(body: { rule_id: string; category: string }): 
 
 /** Per-account + consolidated forecast. The body carries only the assumptions typed on the screen; starting values come from the server. */
 export async function postFccAccountsForecast(params: FccForecastParams): Promise<FccAccountsForecast> {
-  const r = await fetch(`${BASE}/api/fcc/accounts/forecast`, {
+  const r = await wakeFetch(`${BASE}/api/fcc/accounts/forecast`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(params),
@@ -544,7 +545,7 @@ export async function postFccAccountsForecast(params: FccForecastParams): Promis
 /** Funding planner step 2: the SAME request as the comparison + the option ids to keep. The server recomputes the plan from its own data and opens
  *  a draft (nothing is written); the owner then reviews and confirms through postFccWrite("אשר"). */
 export async function postFccFundingSave(body: FundingRequestBody, selected: string[]): Promise<FccTurn> {
-  const r = await fetch(`${BASE}/api/fcc/funding/plan/save`, {
+  const r = await wakeFetch(`${BASE}/api/fcc/funding/plan/save`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ ...body, selected }),
@@ -557,7 +558,7 @@ export async function postFccFundingSave(body: FundingRequestBody, selected: str
 /** Funding planner step 4: a follow-up TASK for one option of the goal's SAVED plan. Only ids/type go up (the title is fixed on the server); the
  *  server opens the existing follow-up draft and the owner confirms through postFccWrite("אשר"). */
 export async function postFccFundingFollowup(goalId: string, optionType: string): Promise<FccTurn> {
-  const r = await fetch(`${BASE}/api/fcc/funding/plan/followup`, {
+  const r = await wakeFetch(`${BASE}/api/fcc/funding/plan/followup`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ goal_id: goalId, option_type: optionType }),
@@ -569,7 +570,7 @@ export async function postFccFundingFollowup(goalId: string, optionType: string)
 
 /** Goal Funding Planner (step 1b): typed options -> POST /api/fcc/funding/plan. Read-only on the server; the page shows only what comes back. */
 export async function postFccFundingPlan(body: FundingRequestBody): Promise<FundingPlan> {
-  const r = await fetch(`${BASE}/api/fcc/funding/plan`, {
+  const r = await wakeFetch(`${BASE}/api/fcc/funding/plan`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
@@ -586,7 +587,7 @@ export async function postFccFundingPlan(body: FundingRequestBody): Promise<Fund
 /** The ONE FCC conversation endpoint (shared with chat): the server keeps the draft and replies with the
  *  next question / review / receipt. No client-side parsing; "אשר" / "ערוך" / "בטל" are just text. */
 export async function fetchFccLoanScenario(budget: number): Promise<FccScenarios> {
-  const r = await fetch(`${BASE}/api/fcc/loans/scenario?budget=${encodeURIComponent(String(budget))}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/loans/scenario?budget=${encodeURIComponent(String(budget))}`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -598,7 +599,7 @@ export async function fetchFccLoanScenario(budget: number): Promise<FccScenarios
 /** The ONE structured entry of the contextual composer (chips / card actions). Opens a draft with the intent's fixed
  *  fields only — nothing is written; the owner then confirms through postFccWrite("אשר"). */
 export async function postFccIntent(intent: string, entityId?: string): Promise<FccTurn> {
-  const r = await fetch(`${BASE}/api/fcc/intent/start`, {
+  const r = await wakeFetch(`${BASE}/api/fcc/intent/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ intent, ...(entityId ? { entity_id: entityId } : {}) }),
@@ -609,7 +610,7 @@ export async function postFccIntent(intent: string, entityId?: string): Promise<
 }
 
 export async function postFccWrite(body: { text: string; goal_id?: string; scope?: string }): Promise<FccTurn> {
-  const r = await fetch(`${BASE}/api/fcc/write`, {
+  const r = await wakeFetch(`${BASE}/api/fcc/write`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
@@ -621,7 +622,7 @@ export async function postFccWrite(body: { text: string; goal_id?: string; scope
 
 /** "מעבדת העתיד": read-only simulation (server runs portfolio_lab; FCC flag + canary + owner). Nothing is stored or written. */
 export async function postPortfolioLabSimulate(params: PortfolioLabParams): Promise<PortfolioLabView> {
-  const r = await fetch(`${BASE}/api/portfolio-lab/simulate`, {
+  const r = await wakeFetch(`${BASE}/api/portfolio-lab/simulate`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(params),
@@ -637,7 +638,7 @@ export async function postPortfolioLabSimulate(params: PortfolioLabParams): Prom
 
 /** E1d: liquidity stress test (read-only; FCC flag + canary + owner). The body carries only the assumptions typed on the screen. */
 export async function postLiquidityStress(params: StressParams): Promise<StressView> {
-  const r = await fetch(`${BASE}/api/portfolio-lab/liquidity-stress`, {
+  const r = await wakeFetch(`${BASE}/api/portfolio-lab/liquidity-stress`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(params),
@@ -653,7 +654,7 @@ export async function postLiquidityStress(params: StressParams): Promise<StressV
 
 /** C4: actual accumulation pace vs the plan. The body carries only the assumptions typed on the screen; every balance, deposit and number is the server's. */
 export async function postFccPace(params: PaceParams): Promise<PaceView> {
-  const r = await fetch(`${BASE}/api/fcc/pace`, {
+  const r = await wakeFetch(`${BASE}/api/fcc/pace`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(params),
@@ -669,7 +670,7 @@ export async function postFccPace(params: PaceParams): Promise<PaceView> {
 
 /** Consumption by month: expenses by category by the day of the purchase (read-only; owner-only, same gate as the FCC). Errors carry the HTTP status. */
 export async function fetchFccConsumption(months = 6): Promise<FccConsumption> {
-  const r = await fetch(`${BASE}/api/fcc/consumption?months=${encodeURIComponent(String(months))}`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/consumption?months=${encodeURIComponent(String(months))}`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -680,7 +681,7 @@ export async function fetchFccConsumption(months = 6): Promise<FccConsumption> {
 
 /** Commute income: the owner's paid recurring rides (routes, the answerable days, the month's income, the trips table). Owner only. */
 export async function fetchFccCommute(): Promise<FccCommute> {
-  const r = await fetch(`${BASE}/api/fcc/commute`, { headers: authHeaders() });
+  const r = await wakeFetch(`${BASE}/api/fcc/commute`, { headers: authHeaders() });
   if (!r.ok) {
     const error = new Error(`API ${r.status}`) as Error & { status?: number };
     error.status = r.status;
@@ -689,7 +690,7 @@ export async function fetchFccCommute(): Promise<FccCommute> {
   return r.json() as Promise<FccCommute>;
 }
 async function commutePost(path: string, body: unknown): Promise<FccCommute> {
-  const r = await fetch(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
+  const r = await wakeFetch(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
   const data = (await r.json().catch(() => ({}))) as FccCommute & { message?: string; error?: string };
   if (!r.ok) throw new Error(data.message ?? data.error ?? `API ${r.status}`);
   return data;
@@ -701,7 +702,7 @@ export const postFccCommuteTrip = (body: FccCommuteTripBody): Promise<FccCommute
 export const postFccCommuteSettings = (body: FccCommuteSettingsBody): Promise<FccCommute> => commutePost("/api/fcc/commute/settings", body);
 /** A ride offer priced BEFORE it is taken — read-only on the server (nothing is saved). */
 export async function postFccCommuteEvaluate(body: FccCommuteOfferBody): Promise<FccCommuteEvaluation> {
-  const r = await fetch(`${BASE}/api/fcc/commute/evaluate`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
+  const r = await wakeFetch(`${BASE}/api/fcc/commute/evaluate`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
   const data = (await r.json().catch(() => ({}))) as FccCommuteEvaluation & { error?: string };
   if (!r.ok) throw new Error(data.error ?? `API ${r.status}`);
   return data;

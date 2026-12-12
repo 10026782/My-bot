@@ -77,3 +77,19 @@ def post_worker_init(worker):
 def on_starting(server):
     from core.database_migrations import on_starting_hook
     on_starting_hook()
+
+
+# Free-plan sleep: Render spins the service down after 15 idle minutes by
+# sending SIGTERM; gunicorn then stops the worker gracefully and calls this
+# hook in the worker process, after its last request. lead_memory keeps lead
+# changes in memory and saves them every 10 minutes, so without this the
+# last minutes before a spin-down (or a deploy restart) were lost. The flush
+# is a no-op when nothing is dirty, honors LEAD_MEMORY and
+# EMERGENCY_STOP_AUTOMATION, and never raises — see
+# lead_memory.flush_lead_memory_on_shutdown().
+def worker_exit(server, worker):
+    try:
+        from lead_memory import flush_lead_memory_on_shutdown
+        flush_lead_memory_on_shutdown()
+    except Exception as exc:  # noqa: BLE001 — never block shutdown
+        server.log.error("lead_memory shutdown flush failed: %s", exc)
