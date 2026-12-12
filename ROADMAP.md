@@ -27,6 +27,14 @@
 - **גבולות**: האירוע נכתב בלי Trust Level ועם תווית "לא אומת מול מקור חיצוני"; אידמפוטנטיות מתכנסת ולא מוחלטת (אין אילוץ ייחודיות ב-Airtable); תובנה אחת ↔ החלטה אחת בשלב זה.
 - **צעדים הבאים**: ביקורת על ה-PR → merge → deploy → אימות `FEATURE_DECISION_HUB` ב-Render (החלטת בעלים) → canary על תובנה אחת. PR2 מותנה בהוכחת G2 (נתיב אישור משימה) — ראו `docs/specs/SPEC_Insight_to_Decision_to_Task.md` §8/§10.
 
+## DB-NEON-STALE-CONNECTIONS — חיבורי Postgres מתים אחרי שינה של Neon — CODE DONE, NOT VERIFIED IN PROD — 12/12/2026
+
+מצב נוכחי: PR פתוח (לא ממוזג); קוד + בדיקות (`test_database_reconnect.py`) בלבד — לא אומתה פריסה.
+
+- **למה**: Neon מכבה מחשב לא פעיל אחרי ~5 דקות וסוגר את כל החיבורים; חיבור שנשאר במאגר מת, והשאילתה הראשונה עליו נכשלת (כתיבות atomic claims נכשלות סגור).
+- **מה**: `core/database.py` — `get_conn()` בודק כל חיבור במאגר ב-`SELECT 1` ומחליף חיבור מת (עד 2 ניסיונות, אחרת None); `release_conn()` לא מדליף מקום במאגר כש-`putconn` נכשל; המאגר הוחלף ל-`ThreadedConnectionPool` כי gunicorn רץ עם 4 threads.
+- **צעדים הבאים**: ביקורת → merge → deploy → אימות בלוג Render שאין שגיאות חיבור אחרי פרק זמן לא פעיל.
+
 ## PIPELINE-1 — Experience Status אוטומטי ביצירת ליד — CODE DONE, NOT VERIFIED IN PROD — 04/10/2026
 
 המשך ל-PR #1268 (מוזג ופרוס ב-`51b3d95`). מצב נוכחי: קוד + בדיקות (47/47 ב-`test_lead_experience_inference.py`) בלבד; לא מוזג, לא נפרס, לא אומת ב-Render.
