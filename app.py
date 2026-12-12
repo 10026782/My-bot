@@ -997,8 +997,9 @@ def run_startup_sequence() -> None:
     from core.emergency_stop_bootstrap import bootstrap_emergency_stop
     result = bootstrap_emergency_stop()
     logger.info(
-        "[EmergencyStop] bootstrap: configured=%s store_status=%s flags_loaded=%d",
-        result.configured, result.store_status, result.flags_loaded,
+        "[EmergencyStop] bootstrap: configured=%s store=%s store_status=%s flags_loaded=%d",
+        result.configured, getattr(result, "store_kind", "") or "?", result.store_status,
+        result.flags_loaded,
     )
 
     # BUG-149: wire the ActionResolutionEvent projection once at real
