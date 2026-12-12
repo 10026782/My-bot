@@ -64,3 +64,16 @@ threads = 4
 def post_worker_init(worker):
     import app as _app
     _app.run_startup_sequence()
+
+
+# Free-plan support: run the idempotent database migrations once, in the
+# gunicorn master, before workers fork and before the port is bound.
+# Render's Pre-Deploy Command (`python -m core.predeploy`) only exists on paid
+# instance types; this makes a fresh database get its tables either way, and
+# is a harmless no-op re-run while the pre-deploy command is still wired.
+# Fail-open by default (logs CRITICAL, server still starts) — see
+# core/database_migrations.py ("Startup migrations") for STARTUP_MIGRATIONS /
+# STARTUP_MIGRATIONS_STRICT.
+def on_starting(server):
+    from core.database_migrations import on_starting_hook
+    on_starting_hook()
