@@ -412,6 +412,77 @@ def _audit_log(
 
 
 # ══════════════════════════════════════════════════════════════════
+# AIRTABLE-EXIT — per-table store routing (NEON_TABLES)
+# ══════════════════════════════════════════════════════════════════
+#
+# NEON_TABLES is a comma-separated list of table names, exactly as callers
+# pass them to this gateway. A listed table is read and written in Neon
+# (adapters/postgres_record_store.py, table airtable_records) instead of
+# Airtable; every other table is untouched. Empty or unset (the default)
+# means every table stays in Airtable, the Neon store is never imported and
+# no database call is made — behaviour is exactly what it was.
+#
+# A listed table never falls back to Airtable: if Neon can't be reached the
+# call fails (a write returns False/None, a read raises AirtableLookupError),
+# because writing to the other store would split the table's data in two.
+# A hand-built formula string can't run on a listed table and fails the
+# same way; callers use core.query_contract queries instead.
+
+_neon_store_instance = None
+_neon_store_lock = threading.Lock()
+
+
+def neon_tables() -> frozenset[str]:
+    """Table names currently routed to Neon (empty by default)."""
+    raw = os.environ.get("NEON_TABLES", "")
+    return frozenset(name.strip() for name in raw.split(",") if name.strip())
+
+
+def is_neon_table(table: str) -> bool:
+    """True when this table's records live in Neon, not Airtable."""
+    if not os.environ.get("NEON_TABLES", "").strip():
+        return False
+    return table in neon_tables()
+
+
+def _neon_store():
+    global _neon_store_instance
+    with _neon_store_lock:
+        if _neon_store_instance is None:
+            from adapters.postgres_record_store import PostgresRecordStore
+            _neon_store_instance = PostgresRecordStore()
+        return _neon_store_instance
+
+
+def _neon_lookup_error(table: str, what: str, exc: Exception, status_code: int | None = None):
+    return AirtableLookupError(
+        f"{table} {what} (neon): {exc}", cause=exc, status_code=status_code
+    )
+
+
+def neon_list(
+    table: str,
+    query: object = "",
+    *,
+    max_records: int | str | None = None,
+    page_size: int | None = None,
+    offset: str = "",
+    fields: list[str] | None = None,
+    sort: list[dict[str, str]] | None = None,
+) -> tuple[list[dict], str | None]:
+    """List a Neon-routed table with a query; same errors as the Airtable reads."""
+    from adapters.postgres_record_store import RecordStoreError
+
+    try:
+        return _neon_store().list(
+            table, query, max_records=max_records, page_size=page_size,
+            offset=offset, fields=fields, sort=sort,
+        )
+    except RecordStoreError as e:
+        raise _neon_lookup_error(table, "list", e) from e
+
+
+# ══════════════════════════════════════════════════════════════════
 # Public write API
 # ══════════════════════════════════════════════════════════════════
 
@@ -471,6 +542,19 @@ def airtable_patch(
         "[gateway:%s] PATCH %s/%s keys=%s",
         source, table, record_id, list(clean.keys()),
     )
+
+    if is_neon_table(table):
+        from adapters.postgres_record_store import RecordStoreError
+        try:
+            ok = _neon_store().patch(table, record_id, clean)
+        except RecordStoreError as e:
+            logger.warning("[gateway:%s] PATCH %s/%s (neon) error: %s", source, table, record_id, e)
+            ok = False
+        else:
+            if not ok:
+                logger.warning("[gateway:%s] PATCH %s/%s (neon) → not found", source, table, record_id)
+        _audit_log(source, table, "patch", record_id, list(clean.keys()), ok=ok)
+        return ok
 
     try:
         r = httpx.patch(
@@ -540,6 +624,18 @@ def airtable_create(
         return outcome("failed")
 
     logger.debug("[gateway:%s] POST %s keys=%s", source, table, list(clean.keys()))
+
+    if is_neon_table(table):
+        from adapters.postgres_record_store import RecordStoreError
+        try:
+            record = _neon_store().create(table, clean)
+        except RecordStoreError as e:
+            logger.warning("[gateway:%s] POST %s (neon) error: %s", source, table, e)
+            _audit_log(source, table, "create", "", list(clean.keys()), ok=False)
+            status = "outcome_unknown" if e.outcome_unknown else "failed"
+            return outcome(status, error=str(e))
+        _audit_log(source, table, "create", record["id"], list(clean.keys()), ok=True)
+        return outcome("created", record)
 
     try:
         r = httpx.post(
@@ -618,6 +714,13 @@ def at_get_by_field(table: str, field: str, value: str, *, timeout: float = 10) 
     AirtableLookupError on a network/HTTP failure — the caller must not treat
     that the same as "not found" (see ActionContractRepository.get()).
     """
+    if is_neon_table(table):
+        from adapters.postgres_record_store import RecordStoreError
+        try:
+            return _neon_store().get_by_field(table, field, value)
+        except RecordStoreError as e:
+            raise _neon_lookup_error(table, f"{field}={value!r}", e) from e
+
     try:
         r = httpx.get(
             _at_url(table),
@@ -640,6 +743,18 @@ def at_get_by_field(table: str, field: str, value: str, *, timeout: float = 10) 
 
 def at_get_record(table: str, record_id: str, *, timeout: float = 10) -> dict:
     """Fetch one raw Airtable record by record ID."""
+    if is_neon_table(table):
+        from adapters.postgres_record_store import RecordStoreError
+        try:
+            record = _neon_store().get(table, record_id)
+        except RecordStoreError as e:
+            raise _neon_lookup_error(table, f"{record_id} get", e) from e
+        if record is None:
+            raise AirtableLookupError(
+                f"{table}/{record_id} get (neon): not found", status_code=404
+            )
+        return record
+
     try:
         r = httpx.get(
             f"{_at_url(table)}/{record_id}",
@@ -677,8 +792,23 @@ def at_list_by_formula(
     formula may combine multiple conditions with AND()/OR(), which a single
     value-escaping helper can't safely do generically). Raises
     AirtableLookupError on a network/HTTP failure — same fail-closed contract
-    as at_get_by_field().
+    as at_get_by_field(). On a NEON_TABLES table only an empty formula is
+    accepted (a hand-built formula string can't run there).
     """
+    if is_neon_table(table):
+        # Same paging as Airtable: without paginate only the first page
+        # (100 records, Airtable's default pageSize) comes back.
+        records: list[dict] = []
+        offset = ""
+        while True:
+            page, offset = neon_list(
+                table, formula, max_records=max_records, page_size=100,
+                offset=offset, fields=fields, sort=sort,
+            )
+            records.extend(page)
+            if not paginate or not offset:
+                return records
+
     params: dict[str, object] = {}
     if formula:
         params["filterByFormula"] = formula
@@ -733,6 +863,13 @@ def at_list_page(
     timeout: float = 10,
 ) -> tuple[list[dict], str | None]:
     """Fetch one Airtable records page and return its records and next offset."""
+    if is_neon_table(table):
+        return neon_list(
+            table, formula, max_records=max_records,
+            page_size=page_size if page_size is not None else 100,
+            offset=offset, fields=fields,
+        )
+
     params: dict[str, object] = {}
     if formula:
         params["filterByFormula"] = formula
@@ -827,6 +964,16 @@ def at_upsert(
 def airtable_delete(table: str, record_id: str, source: str = "unknown") -> bool:
     """DELETE an existing Airtable record. Returns True on success."""
     _invalidate_read_cache()
+    if is_neon_table(table):
+        from adapters.postgres_record_store import RecordStoreError
+        try:
+            ok = _neon_store().delete(table, record_id)
+        except RecordStoreError as e:
+            logger.warning("[gateway:%s] DELETE %s/%s (neon) error: %s", source, table, record_id, e)
+            ok = False
+        _audit_log(source, table, "delete", record_id, [], ok=ok)
+        return ok
+
     try:
         r = httpx.delete(
             f"{_at_url(table)}/{record_id}",

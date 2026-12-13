@@ -31,3 +31,9 @@ that approved the implementation and its single owner.
 | `test_emergency_stop_store_selection.py` | `FakeStore` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
 | `test_emergency_stop_store_selection.py` | `write` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
 | `test_postgres_emergency_stop_store.py` | `<module>` | action_contracts | `decision.airtable_exit_1_emergency_stop_store` |
+| `adapters/postgres_record_store.py` | `<module>` | action_contracts | `decision.airtable_exit_stage1_record_store` |
+| `adapters/postgres_record_store.py` | `RecordStoreError` | action_contracts | `decision.airtable_exit_stage1_record_store` |
+| `adapters/postgres_record_store.py` | `PostgresRecordStore` | action_contracts | `decision.airtable_exit_stage1_record_store` |
+| `test_postgres_record_store.py` | `<module>` | action_contracts | `decision.airtable_exit_stage1_record_store` |
+| `test_airtable_neon_routing.py` | `FakeStore` | action_contracts | `decision.airtable_exit_stage1_record_store` |
+| `test_airtable_neon_routing.py` | `BlockStoreImport` | action_contracts | `decision.airtable_exit_stage1_record_store` |

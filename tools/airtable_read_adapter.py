@@ -10,6 +10,7 @@ from tools.airtable_gateway import at_get_record
 from tools.airtable_gateway import at_list_by_formula
 from tools.airtable_gateway import at_list_page
 from tools.airtable_gateway import escape_formula_value
+from tools.airtable_gateway import is_neon_table
 
 
 def _field_ref(field: str) -> str:
@@ -141,7 +142,10 @@ def list_records(
 ) -> list[dict]:
     """Return raw records; ``limit`` is the provider-neutral result cap."""
     try:
-        formula = render_query(formula)
+        if not is_neon_table(table):
+            # A NEON_TABLES table gets the Query itself; the gateway turns it
+            # into SQL (adapters/postgres_record_query.py), not a formula.
+            formula = render_query(formula)
         if limit is not _UNSET:
             max_records = limit
         return at_list_by_formula(
@@ -176,7 +180,10 @@ def list_records_page(
 ) -> tuple[list[dict], str | None]:
     """Return one raw Airtable page and its next offset."""
     try:
-        formula = render_query(formula)
+        if not is_neon_table(table):
+            # A NEON_TABLES table gets the Query itself; the gateway turns it
+            # into SQL (adapters/postgres_record_query.py), not a formula.
+            formula = render_query(formula)
         return at_list_page(
             table,
             formula,
