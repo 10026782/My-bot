@@ -422,11 +422,30 @@ def _audit_log(
 # means every table stays in Airtable, the Neon store is never imported and
 # no database call is made — behaviour is exactly what it was.
 #
-# A listed table never falls back to Airtable: if Neon can't be reached the
-# call fails (a write returns False/None, a read raises AirtableLookupError),
-# because writing to the other store would split the table's data in two.
+# Reads of a listed table come only from Neon and never fall back to
+# Airtable: if Neon can't be reached the read raises AirtableLookupError.
 # A hand-built formula string can't run on a listed table and fails the
 # same way; callers use core.query_contract queries instead.
+#
+# Writes to a listed table go to both stores (dual write), so Airtable stays
+# a full copy while the table is on trial in Neon:
+#   1. Airtable first. It gives the record its id and createdTime and works
+#      out its computed fields. If Airtable fails, the write fails and Neon is
+#      not touched, exactly as before the table moved.
+#   2. Then the record Airtable sent back is copied into Neon as it is (same
+#      id, createdTime and fields, computed values included), tried twice.
+#      If Neon still fails, the record is safe in Airtable but Neon is behind
+#      until scripts/airtable_neon_copy.py --apply copies the table again:
+#        - a create still reports success (the record exists under a real
+#          id; reporting a failure would make a caller create it twice),
+#          with the error on the outcome and an ERROR log line;
+#        - a patch reports False (repeating it is harmless and fixes both);
+#        - a delete reports False (repeating it finishes the Neon side).
+#
+# NEON_ONLY_TABLES (comma-separated, empty by default) lists tables that stop
+# writing to Airtable. A table there must also be in NEON_TABLES; only then
+# are its writes made in Neon alone, with Neon giving new ids, and a Neon
+# failure fails the write with no fallback.
 
 _neon_store_instance = None
 _neon_store_lock = threading.Lock()
@@ -443,6 +462,46 @@ def is_neon_table(table: str) -> bool:
     if not os.environ.get("NEON_TABLES", "").strip():
         return False
     return table in neon_tables()
+
+
+def neon_only_tables() -> frozenset[str]:
+    """Tables that write to Neon alone (empty by default)."""
+    raw = os.environ.get("NEON_ONLY_TABLES", "")
+    return frozenset(name.strip() for name in raw.split(",") if name.strip())
+
+
+def is_neon_only_table(table: str) -> bool:
+    """True when this table is in Neon and no longer written to Airtable."""
+    return is_neon_table(table) and table in neon_only_tables()
+
+
+def is_dual_write_table(table: str) -> bool:
+    """True when this table is read from Neon and written to both stores."""
+    return is_neon_table(table) and table not in neon_only_tables()
+
+
+_MIRROR_ATTEMPTS = 2
+
+
+def _mirror_to_neon(table: str, record: object, source: str, op: str) -> str:
+    """Copy the record Airtable sent back into Neon. Returns "" or the error."""
+    if not isinstance(record, dict) or not record.get("id"):
+        error = "Airtable response has no record id"
+    else:
+        error = ""
+        for _ in range(_MIRROR_ATTEMPTS):
+            try:
+                _neon_store().put_copies(table, [record])
+                return ""
+            except Exception as e:  # noqa: BLE001 — any failure leaves Neon behind
+                error = f"{type(e).__name__}: {e}"
+    record_id = record.get("id", "-") if isinstance(record, dict) else "-"
+    logger.error(
+        "[gateway:%s] dual write %s %s/%s: saved in Airtable, Neon copy failed: %s — "
+        "Neon is behind until scripts/airtable_neon_copy.py --apply copies this table again",
+        source, op, table, record_id, error,
+    )
+    return error
 
 
 def _neon_store():
@@ -543,7 +602,7 @@ def airtable_patch(
         source, table, record_id, list(clean.keys()),
     )
 
-    if is_neon_table(table):
+    if is_neon_only_table(table):
         from adapters.postgres_record_store import RecordStoreError
         try:
             ok = _neon_store().patch(table, record_id, clean)
@@ -566,6 +625,13 @@ def airtable_patch(
         ok = r.status_code == 200
 
         _audit_log(source, table, "patch", record_id, list(clean.keys()), ok=ok)
+        if ok and is_dual_write_table(table):
+            try:
+                mirrored = r.json()
+            except Exception:  # noqa: BLE001
+                mirrored = None
+            if _mirror_to_neon(table, mirrored, source, "patch"):
+                return False
         if not ok:
             body = r.text[:300]
             if r.status_code == 422:
@@ -625,7 +691,7 @@ def airtable_create(
 
     logger.debug("[gateway:%s] POST %s keys=%s", source, table, list(clean.keys()))
 
-    if is_neon_table(table):
+    if is_neon_only_table(table):
         from adapters.postgres_record_store import RecordStoreError
         try:
             record = _neon_store().create(table, clean)
@@ -649,11 +715,18 @@ def airtable_create(
             response = r.json()
             rec_id = response.get("id", "?")
             _audit_log(source, table, "create", rec_id, list(clean.keys()), ok=True)
+            mirror_error = ""
+            if is_dual_write_table(table) and rec_id and rec_id != "?":
+                mirror_error = _mirror_to_neon(table, response, source, "create")
             if return_outcome:
                 if not rec_id or rec_id == "?":
                     return AirtableCreateOutcome(
                         "outcome_unknown", response,
                         "provider accepted POST without record id",
+                    )
+                if mirror_error:
+                    return AirtableCreateOutcome(
+                        "created", response, f"neon copy failed: {mirror_error}"
                     )
                 return AirtableCreateOutcome("created", response)
             return response
@@ -998,10 +1071,26 @@ def at_upsert(
     return airtable_create(table, fields, source=source) is not None
 
 
+def _delete_from_neon_too(table: str, record_id: str, source: str, *, airtable_ok: bool) -> bool:
+    """Dual write: the Airtable delete is done (or the record was already
+    gone there); delete the Neon copy. True when the record existed in at
+    least one store and is gone from both."""
+    from adapters.postgres_record_store import RecordStoreError
+    try:
+        found = _neon_store().delete(table, record_id)
+    except RecordStoreError as e:
+        logger.error(
+            "[gateway:%s] dual write delete %s/%s: gone from Airtable, Neon delete failed: %s",
+            source, table, record_id, e,
+        )
+        return False
+    return airtable_ok or found
+
+
 def airtable_delete(table: str, record_id: str, source: str = "unknown") -> bool:
     """DELETE an existing Airtable record. Returns True on success."""
     _invalidate_read_cache()
-    if is_neon_table(table):
+    if is_neon_only_table(table):
         from adapters.postgres_record_store import RecordStoreError
         try:
             ok = _neon_store().delete(table, record_id)
@@ -1024,6 +1113,10 @@ def airtable_delete(table: str, record_id: str, source: str = "unknown") -> bool
                 "[gateway:%s] DELETE %s/%s → %d: %s",
                 source, table, record_id, r.status_code, r.text[:200],
             )
+        if is_dual_write_table(table) and (ok or r.status_code == 404):
+            # 404: already gone from Airtable (e.g. a repeated delete); the
+            # Neon side still has to go.
+            return _delete_from_neon_too(table, record_id, source, airtable_ok=ok)
         return ok
     except Exception as e:
         logger.warning("[gateway:%s] DELETE %s/%s error: %s", source, table, record_id, e)

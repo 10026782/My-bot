@@ -5,12 +5,17 @@ test_airtable_neon_routing.py — NEON_TABLES routing in the gateway (AIRTABLE-E
 Checks tools/airtable_gateway.py and tools/airtable_read_adapter.py:
   1. With NEON_TABLES empty (the default) nothing changes: every call goes
      to Airtable and adapters.postgres_record_store is never imported.
-  2. A listed table goes to the Neon store for every gateway operation,
-     and Airtable (httpx) is never called for it; other tables still go to
-     Airtable.
-  3. A Neon failure fails closed exactly like an Airtable failure (False /
-     None / failed / outcome_unknown / AirtableLookupError) and never falls
-     back to Airtable.
+  2. A table listed in NEON_TABLES and NEON_ONLY_TABLES goes to the Neon
+     store for every gateway operation, and Airtable (httpx) is never called
+     for it; other tables still go to Airtable.
+  3. For that table a Neon failure fails closed exactly like an Airtable
+     failure (False / None / failed / outcome_unknown / AirtableLookupError)
+     and never falls back to Airtable.
+  5. Dual write (a table in NEON_TABLES only, the default once listed):
+     reads come from Neon; every write goes to Airtable first and the record
+     Airtable sends back is copied into Neon. An Airtable failure leaves
+     Neon untouched; a Neon failure after Airtable succeeded keeps a create
+     "created" (with the error), makes a patch/delete False, and logs it.
   4. The read adapter hands the Query itself to Neon (not a rendered
      formula), and a hand-built formula string on a listed table fails.
 No network, no database. Same chk() convention as the other tests.
@@ -24,6 +29,7 @@ import sys
 from unittest.mock import MagicMock, patch
 
 os.environ.pop("NEON_TABLES", None)
+os.environ.pop("NEON_ONLY_TABLES", None)
 
 import tools.airtable_gateway as gw
 import tools.airtable_read_adapter as ra
@@ -104,6 +110,13 @@ class FakeStore:
                 return record
         return None
 
+    def put_copies(self, table, records):
+        self.calls.append(("put_copies", table, records))
+        self._maybe_fail("put_copies")
+        for record in records:
+            self.records[record["id"]] = record
+        return {"inserted": len(records), "updated": 0, "unchanged": 0}
+
     def list(self, table, query="", **kw):
         self.calls.append(("list", table, query, kw))
         self._maybe_fail("list")
@@ -174,16 +187,21 @@ chk("default: the read adapter still renders a formula for Airtable",
 
 
 # ══════════════════════════════════════════════════════════════════
-# 2. A routed table goes to Neon, never to Airtable
+# 2. A Neon-only table goes to Neon, never to Airtable
 # ══════════════════════════════════════════════════════════════════
 
-print("\n── routed table ─────────────────────")
+print("\n── Neon-only table ───────────────────")
 
 store = FakeStore()
 use_store(store)
 http = fake_httpx()
-env = {"NEON_TABLES": T, "AIRTABLE_BASE_ID": "appTEST", "AIRTABLE_API_KEY": "k"}
+env = {"NEON_TABLES": T, "NEON_ONLY_TABLES": T, "AIRTABLE_BASE_ID": "appTEST", "AIRTABLE_API_KEY": "k"}
+with patch.dict(os.environ, {"NEON_ONLY_TABLES": T}):
+    chk("NEON_ONLY_TABLES alone routes nothing (the table must be in NEON_TABLES too)",
+        not gw.is_neon_table(T) and not gw.is_neon_only_table(T) and not gw.is_dual_write_table(T))
 with patch.object(gw, "httpx", http), patch.dict(os.environ, env):
+    chk("a table in both lists is Neon-only, not dual write",
+        gw.is_neon_only_table(T) and not gw.is_dual_write_table(T))
     created = gw.airtable_create(T, {"Name": "x"}, source="test")
     chk("create → Neon, returns the record", created and created["id"] == REC and store.calls[-1][0] == "create")
     outcome = gw.airtable_create(T, {"Name": "x"}, return_outcome=True)
@@ -287,6 +305,116 @@ with patch.object(gw, "httpx", http), patch.dict(os.environ, env):
         gw.at_upsert(T, {"Name": "x"}, "Name", fail_closed_on_lookup_error=True) is False)
     chk("no failure fell back to Airtable",
         not http.get.called and not http.post.called and not http.patch.called and not http.delete.called)
+
+# ══════════════════════════════════════════════════════════════════
+# 5. Dual write: read from Neon, write to Airtable then Neon
+# ══════════════════════════════════════════════════════════════════
+
+print("\n── dual write ───────────────────────")
+
+AT_RECORD = {"id": REC, "createdTime": "2026-12-06T10:00:00.000Z",
+             "fields": {"Name": "x", "Total": 7}}   # Total: a computed field Airtable worked out
+dual_env = {"NEON_TABLES": T, "AIRTABLE_BASE_ID": "appTEST", "AIRTABLE_API_KEY": "k"}
+
+
+def airtable_answering(status=200, payload=AT_RECORD):
+    mock = fake_httpx()
+    for verb in ("post", "patch", "delete"):
+        getattr(mock, verb).return_value = http_ok(payload, status=status)
+    return mock
+
+
+with patch.dict(os.environ, dual_env):
+    chk("a table in NEON_TABLES alone is written to both stores",
+        gw.is_dual_write_table(T) and not gw.is_neon_only_table(T))
+    with patch.dict(os.environ, {"NEON_ONLY_TABLES": f"{OTHER}, "}):
+        chk("NEON_ONLY_TABLES naming another table keeps this one dual", gw.is_dual_write_table(T))
+
+store = FakeStore()
+use_store(store)
+http = airtable_answering()
+with patch.object(gw, "httpx", http), patch.dict(os.environ, dual_env):
+    created = gw.airtable_create(T, {"Name": "x"}, source="test")
+    chk("create goes to Airtable first and returns Airtable's record",
+        http.post.called and created == AT_RECORD)
+    chk("…then copies Airtable's record into Neon as it is (same id, computed values)",
+        store.calls[-1] == ("put_copies", T, [AT_RECORD]))
+    chk("…and never makes its own id in Neon", not any(c[0] == "create" for c in store.calls))
+    outcome = gw.airtable_create(T, {"Name": "x"}, return_outcome=True)
+    chk("create with return_outcome → created, no error", outcome.status == "created" and outcome.error == "")
+
+    chk("patch → Airtable then Neon, True", gw.airtable_patch(T, REC, {"Name": "y"}) is True
+        and http.patch.called and store.calls[-1] == ("put_copies", T, [AT_RECORD]))
+    chk("…Neon gets Airtable's whole record back, not the partial PATCH",
+        not any(c[0] == "patch" for c in store.calls))
+
+    reads_before = http.get.call_count
+    chk("reads still come from Neon", gw.at_get_record(T, REC)["id"] == REC
+        and store.calls[-1][0] == "get" and http.get.call_count == reads_before)
+
+    chk("delete → Airtable then Neon, True", gw.airtable_delete(T, REC) is True
+        and http.delete.called and store.calls[-1] == ("delete", T, REC))
+
+    chk("upsert lookup reads Neon and the write goes to both",
+        gw.at_upsert(T, {"Name": "x"}, "Name") is True and store.calls[-1][0] == "put_copies")
+
+# Airtable fails → Neon untouched, same result as before the table moved.
+store = FakeStore()
+use_store(store)
+http = airtable_answering(status=422, payload={"error": "bad"})
+with patch.object(gw, "httpx", http), patch.dict(os.environ, dual_env):
+    chk("Airtable create fails → None", gw.airtable_create(T, {"Name": "x"}) is None)
+    chk("Airtable create fails → failed outcome",
+        gw.airtable_create(T, {"Name": "x"}, return_outcome=True).status == "failed")
+    chk("Airtable patch fails → False", gw.airtable_patch(T, REC, {"Name": "x"}) is False)
+    chk("Airtable delete fails (not 404) → False", gw.airtable_delete(T, REC) is False)
+    chk("…and none of them touched Neon", store.calls == [])
+
+http = airtable_answering(status=500, payload={})
+http.post.side_effect = RuntimeError("timeout")
+with patch.object(gw, "httpx", http), patch.dict(os.environ, dual_env):
+    chk("Airtable create timeout → outcome_unknown, Neon untouched",
+        gw.airtable_create(T, {"Name": "x"}, return_outcome=True).status == "outcome_unknown"
+        and store.calls == [])
+
+# Airtable ok, Neon fails → logged; create stays created, patch/delete False.
+store = FakeStore(fail="put_copies")
+use_store(store)
+http = airtable_answering()
+with patch.object(gw, "httpx", http), patch.dict(os.environ, dual_env), \
+        patch.object(gw.logger, "error") as log_error:
+    created = gw.airtable_create(T, {"Name": "x"})
+    chk("Neon copy fails after Airtable create → still returns the record (it exists)",
+        created == AT_RECORD)
+    chk("…tried Neon twice", [c[0] for c in store.calls] == ["put_copies", "put_copies"])
+    chk("…and logged an ERROR that names the re-sync",
+        log_error.called and "airtable_neon_copy" in log_error.call_args[0][0])
+    outcome = gw.airtable_create(T, {"Name": "x"}, return_outcome=True)
+    chk("…with return_outcome: created, error says Neon is behind",
+        outcome.status == "created" and "neon copy failed" in outcome.error)
+    chk("Neon copy fails after Airtable patch → False (repeating it is harmless)",
+        gw.airtable_patch(T, REC, {"Name": "y"}) is False)
+
+store = FakeStore(fail="delete")
+use_store(store)
+with patch.object(gw, "httpx", http), patch.dict(os.environ, dual_env):
+    chk("Neon delete fails after Airtable delete → False", gw.airtable_delete(T, REC) is False)
+
+store = FakeStore()
+store.records[REC] = dict(AT_RECORD)
+use_store(store)
+http = airtable_answering(status=404, payload={"error": "NOT_FOUND"})
+with patch.object(gw, "httpx", http), patch.dict(os.environ, dual_env):
+    chk("repeated delete: already gone from Airtable, Neon copy removed → True",
+        gw.airtable_delete(T, REC) is True and REC not in store.records)
+    chk("delete of a record in neither store → False", gw.airtable_delete(T, REC) is False)
+
+store = FakeStore()
+use_store(store)
+http = airtable_answering(payload={"fields": {}})
+with patch.object(gw, "httpx", http), patch.dict(os.environ, dual_env):
+    chk("Airtable patch answer without an id → False, nothing copied",
+        gw.airtable_patch(T, REC, {"Name": "y"}) is False and store.calls == [])
 
 gw._neon_store_instance = None
 

@@ -7,7 +7,9 @@
 # REST API uses: {"id": "rec…", "createdTime": "…Z", "fields": {...}}.
 #
 # Callers: tools/airtable_gateway.py, only for a table listed in NEON_TABLES
-# (with NEON_TABLES empty, the default, the gateway never imports it); the
+# (with NEON_TABLES empty, the default, the gateway never imports it; a
+# listed table is copied here after each Airtable write, see dual write
+# there, unless it is also in NEON_ONLY_TABLES); the
 # manual copy script scripts/airtable_neon_copy.py (put_copies, list); and
 # the daily backup core/neon_backup.py, behind its own flag (dump).
 #
@@ -15,8 +17,8 @@
 #   - Every method raises RecordStoreError when the database can't be
 #     reached or a statement fails. The gateway turns that into the same
 #     failure its Airtable path reports (a False/None write, an
-#     AirtableLookupError read). There is no silent fallback to Airtable:
-#     a table lives in exactly one store at a time.
+#     AirtableLookupError read). There is no silent fallback to Airtable
+#     for reads.
 #   - Field values are stored the way Airtable returns them: an empty value
 #     (None, "", [], False) is left out of "fields", and writing one clears
 #     the field, like a PATCH with null in Airtable.
@@ -278,8 +280,9 @@ class PostgresRecordStore:
     def put_copies(self, table: str, records: list[dict]) -> dict:
         """Copy Airtable records in as they are: same id, createdTime and fields.
 
-        Used only by the copy script and the backup restore, never by the
-        gateway. One transaction for the whole batch. A record already here
+        Used by the copy script, the backup restore, and the gateway's dual
+        write (one record at a time, the record Airtable just sent back).
+        One transaction for the whole batch. A record already here
         under this table is overwritten when its fields or createdTime
         differ; an id that belongs to another table stops the whole batch,
         and nothing is written. Records here that are missing from the

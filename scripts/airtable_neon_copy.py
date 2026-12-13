@@ -12,9 +12,13 @@ field values.
 
 --apply writes the Airtable records into Neon's airtable_records table,
 keeping every record id and createdTime, then compares again and exits 1 if
-the two sides still differ. It never deletes anything in either store, and it
-refuses a table that is already listed in NEON_TABLES, because Neon holds the
-newer data for that table and a copy from Airtable would overwrite it.
+the two sides still differ. It never deletes anything in either store.
+
+A table already listed in NEON_TABLES is written to both stores (dual write,
+see tools/airtable_gateway.py), so Airtable still holds the full copy and
+--apply on it re-syncs Neon after a failed Neon write. A table listed in
+NEON_ONLY_TABLES is refused: Neon holds the newer data for it, and a copy
+from Airtable would overwrite it.
 
 The table name must be the exact name the code passes to the gateway (the
 same name that will go in NEON_TABLES), because records are stored under it.
@@ -126,14 +130,17 @@ def run_table(
     write_neon: Callable[[str, list[dict]], dict],
     read_schema: Callable[[str], Optional[dict]],
     is_routed: Callable[[str], bool],
+    is_neon_only: Callable[[str], bool],
 ) -> dict:
     """Compare one table and, with apply, copy it. Returns the report."""
     report: dict = {"table": table, "applied": False}
     routed = is_routed(table)
     report["routed_to_neon"] = routed
-    if apply and routed:
+    neon_only = is_neon_only(table)
+    report["neon_only"] = neon_only
+    if apply and neon_only:
         report["error"] = (
-            "already listed in NEON_TABLES: Neon holds the newer data, "
+            "listed in NEON_ONLY_TABLES: Neon holds the newer data, "
             "so a copy from Airtable is refused"
         )
         return report
@@ -225,7 +232,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     from adapters.postgres_record_store import PostgresRecordStore
-    from tools.airtable_gateway import at_list_all_from_airtable, get_table_schema, is_neon_table
+    from tools.airtable_gateway import (
+        at_list_all_from_airtable, get_table_schema, is_neon_only_table, is_neon_table,
+    )
 
     store = PostgresRecordStore()
     reports = []
@@ -238,6 +247,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             write_neon=store.put_copies,
             read_schema=get_table_schema,
             is_routed=is_neon_table,
+            is_neon_only=is_neon_only_table,
         ))
 
     if args.json:
