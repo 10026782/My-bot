@@ -174,6 +174,13 @@ GAME / SCHEDULER:
                                  כבוי כברירת מחדל (הוקפא לפי בקשת owner). הפעלה: DAILY_DIGEST=true
                                  ב-Render env.
 
+AIRTABLE-EXIT stage 1 — Neon backup:
+  NEON_DRIVE_BACKUP           - scheduler.py::_job_neon_backup -> core/neon_backup.py: once a day, all of
+                                 Neon's airtable_records as one gzip JSON file in Drive (folder
+                                 NEON_BACKUP_DRIVE_FOLDER_ID, else "neon-backups" under GOOGLE_DRIVE_FOLDER_ID);
+                                 one check a minute after start, then hourly; a check that isn't due
+                                 doesn't touch Neon; files never deleted; default OFF
+
 PR3A — Airtable Schema Snapshot Archive:
   FEATURE_AIRTABLE_SCHEMA_SNAPSHOT         - scheduler job מייצר snapshot של ה-schema החי
                                  ומעלה JSON+XLSX ל-Tables.SCHEMA_SNAPSHOTS; default OFF.

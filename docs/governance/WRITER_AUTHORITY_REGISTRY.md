@@ -37,3 +37,5 @@ that approved the implementation and its single owner.
 | `test_postgres_record_store.py` | `<module>` | action_contracts | `decision.airtable_exit_stage1_record_store` |
 | `test_airtable_neon_routing.py` | `FakeStore` | action_contracts | `decision.airtable_exit_stage1_record_store` |
 | `test_airtable_neon_routing.py` | `BlockStoreImport` | action_contracts | `decision.airtable_exit_stage1_record_store` |
+| `scripts/neon_backup_restore.py` | `<module>` | action_contracts | `decision.airtable_exit_stage1_record_store` |
+| `test_airtable_neon_copy.py` | `write` | action_contracts | `decision.airtable_exit_stage1_record_store` |

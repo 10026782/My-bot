@@ -6,9 +6,10 @@
 # core.database pool, and hands them back in exactly the shape the Airtable
 # REST API uses: {"id": "rec…", "createdTime": "…Z", "fields": {...}}.
 #
-# Only tools/airtable_gateway.py uses this module, and only for a table that
-# is listed in NEON_TABLES. With NEON_TABLES empty (the default) it is never
-# imported, so it can't change behaviour.
+# Callers: tools/airtable_gateway.py, only for a table listed in NEON_TABLES
+# (with NEON_TABLES empty, the default, the gateway never imports it); the
+# manual copy script scripts/airtable_neon_copy.py (put_copies, list); and
+# the daily backup core/neon_backup.py, behind its own flag (dump).
 #
 # Contract:
 #   - Every method raises RecordStoreError when the database can't be
@@ -32,6 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import secrets
 import string
 from datetime import datetime, timezone
@@ -93,6 +95,32 @@ def _record(record_id: str, fields: object, created_time: datetime) -> dict:
     if isinstance(fields, str):
         fields = json.loads(fields)
     return {"id": record_id, "createdTime": _iso(created_time), "fields": dict(fields or {})}
+
+
+_ID_PATTERN = re.compile(r"^rec[A-Za-z0-9]{14}$")
+
+
+def _copy_row(record: dict) -> tuple[str, str, str]:
+    """(id, fields as JSON, createdTime) for one Airtable record being copied."""
+    if not isinstance(record, dict):
+        raise RecordStoreError("a copied record must be a dict")
+    record_id = record.get("id")
+    if not isinstance(record_id, str) or not _ID_PATTERN.match(record_id):
+        raise RecordStoreError(f"not an Airtable record id: {record_id!r}")
+    created = record.get("createdTime")
+    if not isinstance(created, str) or not created:
+        raise RecordStoreError(f"{record_id}: createdTime missing")
+    try:
+        datetime.fromisoformat(created.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise RecordStoreError(f"{record_id}: bad createdTime {created!r}") from exc
+    fields = record.get("fields")
+    if fields is None:
+        fields = {}
+    if not isinstance(fields, dict):
+        raise RecordStoreError(f"{record_id}: fields must be an object")
+    keep, _clear = _split_fields(fields)
+    return record_id, json.dumps(keep, ensure_ascii=False), created
 
 
 def _project(record: dict, wanted: Optional[list[str]]) -> dict:
@@ -246,6 +274,81 @@ class PostgresRecordStore:
             return cur.fetchone() is not None
 
         return bool(self._run(work))
+
+    def put_copies(self, table: str, records: list[dict]) -> dict:
+        """Copy Airtable records in as they are: same id, createdTime and fields.
+
+        Used only by the copy script and the backup restore, never by the
+        gateway. One transaction for the whole batch. A record already here
+        under this table is overwritten when its fields or createdTime
+        differ; an id that belongs to another table stops the whole batch,
+        and nothing is written. Records here that are missing from the
+        batch are left alone (never deleted).
+
+        Returns {"inserted": n, "updated": n, "unchanged": n}.
+        """
+        rows = [_copy_row(record) for record in records]
+        ids = [row[0] for row in rows]
+        if len(set(ids)) != len(ids):
+            raise RecordStoreError("the same record id appears twice in one copy batch")
+
+        def work(cur):
+            counts = {"inserted": 0, "updated": 0, "unchanged": 0}
+            if not rows:
+                return counts
+            def stop_on_clash():
+                cur.execute(
+                    f"SELECT record_id, table_name FROM {TABLE} "
+                    "WHERE record_id = ANY(%s) AND table_name <> %s LIMIT 5",
+                    (ids, table),
+                )
+                clashes = cur.fetchall()
+                if clashes:
+                    found = ", ".join(f"{r[0]} in {r[1]!r}" for r in clashes)
+                    raise RecordStoreError(f"record ids already belong to another table: {found}")
+
+            stop_on_clash()
+            for record_id, payload, created in rows:
+                cur.execute(
+                    f"INSERT INTO {TABLE} (table_name, record_id, fields, created_time) "
+                    "VALUES (%s, %s, %s::jsonb, %s::timestamptz) "
+                    "ON CONFLICT (record_id) DO UPDATE SET fields = EXCLUDED.fields, "
+                    "created_time = EXCLUDED.created_time, updated_at = NOW() "
+                    f"WHERE {TABLE}.table_name = EXCLUDED.table_name AND "
+                    f"({TABLE}.fields IS DISTINCT FROM EXCLUDED.fields OR "
+                    f"{TABLE}.created_time IS DISTINCT FROM EXCLUDED.created_time) "
+                    "RETURNING (xmax = 0)",
+                    (table, record_id, payload, created),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    counts["unchanged"] += 1
+                elif row[0]:
+                    counts["inserted"] += 1
+                else:
+                    counts["updated"] += 1
+            # A row another writer gave to another table between the first
+            # check and the insert reads as "unchanged" above; check again so
+            # the whole batch rolls back instead.
+            stop_on_clash()
+            return counts
+
+        return self._run(work)
+
+    def dump(self) -> dict[str, list[dict]]:
+        """Every record here, grouped by table, for the daily backup."""
+
+        def work(cur):
+            cur.execute(
+                f"SELECT table_name, record_id, fields, created_time FROM {TABLE} "
+                "ORDER BY table_name, created_time, record_id"
+            )
+            return list(cur.fetchall())
+
+        grouped: dict[str, list[dict]] = {}
+        for table_name, record_id, fields, created in self._run(work):
+            grouped.setdefault(table_name, []).append(_record(record_id, fields, created))
+        return grouped
 
     # ── reads ─────────────────────────────────────────────────────────
 

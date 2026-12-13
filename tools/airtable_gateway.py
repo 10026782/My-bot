@@ -911,6 +911,43 @@ def at_list_page(
     return records, next_offset
 
 
+def at_list_all_from_airtable(table: str, *, timeout: float = 20) -> list[dict]:
+    """Every record of a table, read from Airtable itself even when the table
+    is listed in NEON_TABLES. Read-only.
+
+    Only the AIRTABLE-EXIT copy script (scripts/airtable_neon_copy.py) uses
+    this, to copy a table to Neon and to compare the two copies. Everything
+    else goes through the routed reads above. Raises AirtableLookupError on a
+    network/HTTP failure, like the other reads.
+    """
+    records: list[dict] = []
+    params: dict[str, object] = {"pageSize": 100}
+    while True:
+        try:
+            r = httpx.get(_at_url(table), headers=_at_headers(), params=params, timeout=timeout)
+        except Exception as e:
+            raise AirtableLookupError(f"{table} copy read error: {e}", cause=e) from e
+        if r.status_code != 200:
+            raise AirtableLookupError(
+                f"{table} copy read: HTTP {r.status_code}",
+                status_code=r.status_code,
+                response_text=r.text,
+                response_url=str(getattr(r, "url", "")),
+                response_reason=str(getattr(r, "reason_phrase", "")),
+            )
+        payload = r.json()
+        page = payload.get("records")
+        if not isinstance(page, list):
+            raise AirtableLookupError(f"{table} records response is not a list")
+        records.extend(page)
+        offset = payload.get("offset")
+        if not offset:
+            return records
+        if not isinstance(offset, str):
+            raise AirtableLookupError(f"{table} pagination returned an invalid offset")
+        params["offset"] = offset
+
+
 def at_upsert(
     table: str,
     fields: dict,
