@@ -247,6 +247,9 @@
         "tools/dispatcher.py",
         "tools/schemas.py",
         "tools/airtable_read_adapter.py",
+        "adapters/postgres_record_query.py",
+        "adapters/postgres_record_store.py",
+        "core/migrations/008_airtable_records.sql",
         "tools/ci_change_classifier.py",
         "core/anti_hallucination.py",
         "core/dispatcher_outcome.py",
@@ -337,7 +340,8 @@
         "Permission, availability, dispatch, approval, and evidence validation are separate boundaries.",
         "Unknown or ambiguous tool identity must fail closed.",
         "A display string is never execution evidence.",
-        "Registration-only pass (BusinessDraft Phase 4B, PR #1262): core/commercial_generic_canonicalization.py -- the generic-Airtable -> canonical-commercial-tool mapping extracted verbatim from tools/dispatcher.py (which re-binds the same objects), also used by core.action_gateway.resolve_canonical_call(). No I/O, no identity, no new authority. test_business_draft_phase4b_generic_bypass.py added alongside."
+        "Registration-only pass (BusinessDraft Phase 4B, PR #1262): core/commercial_generic_canonicalization.py -- the generic-Airtable -> canonical-commercial-tool mapping extracted verbatim from tools/dispatcher.py (which re-binds the same objects), also used by core.action_gateway.resolve_canonical_call(). No I/O, no identity, no new authority. test_business_draft_phase4b_generic_bypass.py added alongside.",
+        "Registration-only pass (AIRTABLE-EXIT stage 1, owner-approved 13/12/2026): Neon record store + Query->SQL translator behind NEON_TABLES routing in the gateway/read adapter; empty by default, fails closed. Paths only."
       ],
       "extensions": {
         "boss.layer_aliases": [
