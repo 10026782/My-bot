@@ -3,7 +3,7 @@
 test_airtable_neon_copy.py — copy, compare and restore for AIRTABLE-EXIT stage 1
 
 Covers scripts/airtable_neon_copy.py (compare logic, field warnings, the
-refusal for a table already routed to Neon, dry run vs apply),
+refusal for a Neon-only table, re-sync of a dual-write table, dry run vs apply),
 scripts/neon_backup_restore.py, the gateway's always-Airtable full read
 (at_list_all_from_airtable, paging with a fake HTTP client) and the store's
 put_copies/dump. A real-PostgreSQL section runs only when DATABASE_URL
@@ -84,10 +84,12 @@ chk("field kinds: no schema → nothing", copy.field_kinds(None) == {"computed":
 # ── run_table ─────────────────────────────────────────────────────────
 
 class Fake:
-    def __init__(self, airtable, neon=None, routed=False, schema=None, schema_error=None):
+    def __init__(self, airtable, neon=None, routed=False, schema=None, schema_error=None,
+                 neon_only=False):
         self.airtable = airtable
         self.neon = list(neon or [])
-        self.routed = routed
+        self.routed = routed or neon_only
+        self.neon_only = neon_only
         self.schema = schema
         self.schema_error = schema_error
         self.writes = []
@@ -97,7 +99,8 @@ class Fake:
                     read_neon=lambda t: list(self.neon),
                     write_neon=self.write,
                     read_schema=self.read_schema,
-                    is_routed=lambda t: self.routed)
+                    is_routed=lambda t: self.routed,
+                    is_neon_only=lambda t: self.neon_only)
 
     def read_schema(self, t):
         if self.schema_error:
@@ -125,7 +128,12 @@ chk("apply compares again afterwards", report["after"]["matching"] == 3 and copy
 
 fake = Fake(src, routed=True)
 report = copy.run_table("Interaction Log", apply=True, **fake.kw())
-chk("apply refuses a table already routed to Neon", "error" in report and fake.writes == [])
+chk("apply re-syncs a routed table written to both stores (Airtable is the full copy)",
+    len(fake.writes) == 1 and copy.table_ok(report))
+
+fake = Fake(src, neon_only=True)
+report = copy.run_table("Interaction Log", apply=True, **fake.kw())
+chk("apply refuses a Neon-only table", "error" in report and fake.writes == [])
 chk("…and that counts as a failure", copy.table_ok(report) is False)
 report = copy.run_table("Interaction Log", apply=False, **Fake(src, routed=True).kw())
 chk("dry run of a routed table still compares", report["routed_to_neon"] and "before" in report)
@@ -141,7 +149,7 @@ chk("report text names the frozen, link and attachment fields",
     "frozen" in text and "Client" in text and "URLs expire" in text)
 chk("report text never prints field values", "u'" not in text and "'url'" not in text)
 
-refusal = copy.report_text(copy.run_table("T", apply=True, **Fake(src, routed=True).kw()))
+refusal = copy.report_text(copy.run_table("T", apply=True, **Fake(src, neon_only=True).kw()))
 chk("refusal text says so", "REFUSED" in refusal)
 
 
