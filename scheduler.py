@@ -127,6 +127,26 @@ def _job_schema_snapshot_archive():
         logger.error(f"[Scheduler] job=schema_snapshot_archive error: {e}")
 
 
+def _job_neon_backup():
+    """Feature flag: NEON_DRIVE_BACKUP (default off, AIRTABLE-EXIT stage 1).
+    Daily backup of Neon's airtable_records to Drive. The hourly check only
+    touches Neon when a backup is due (see core/neon_backup.py)."""
+    try:
+        from core.neon_backup import run_if_due
+        result = run_if_due()
+        if result.get("status") == "failed":
+            logger.warning(f"[Scheduler] job=neon_backup not ok: {result}")
+    except Exception as e:
+        logger.error(f"[Scheduler] job=neon_backup error: {e}")
+
+
+def _neon_backup_after_start(delay_seconds: float) -> None:
+    """The server sleeps when idle, so the first wake of the day does the
+    backup: one check shortly after start, through the same guard."""
+    time.sleep(delay_seconds)
+    _automation_guard(_job_neon_backup, name="neon_backup")()
+
+
 def _job_overdue_payments():
     try:
         from crm import crm_overdue_payments
@@ -1003,6 +1023,13 @@ def start_scheduler() -> threading.Thread:
     schedule.every(60).minutes.do(_automation_guard(_job_cost_watchdog, name="cost_watchdog"))                                       # CORE_05 legacy: dollar-based emergency stop
     schedule.every().day.at("08:15").do(_automation_guard(_job_daily_usage_report, name="daily_usage_report"))                             # CORE_05 v2: count-based JSONL watchdog (08:15 — מניעת cluster עם D04+Game ב-Sunday 08:00)
     schedule.every().day.at("04:00").do(_automation_guard(_job_memory_shadow_scan, name="memory_shadow_scan"))                              # Episodic Memory Phase 2B follow-up: flag FEATURE_MEMORY_SHADOW_LOGGING (default off)
+    schedule.every(60).minutes.do(_automation_guard(_job_neon_backup, name="neon_backup"))                                           # AIRTABLE-EXIT stage 1: flag NEON_DRIVE_BACKUP (default off); hourly at most
+    if is_enabled("NEON_DRIVE_BACKUP"):
+        from core.neon_backup import STARTUP_DELAY_SECONDS
+        threading.Thread(
+            target=_neon_backup_after_start, args=(STARTUP_DELAY_SECONDS,),
+            daemon=True, name="neon-backup-startup",
+        ).start()
 
     logger.info(
         f"📅 Scheduler | digest={digest_time} | collector={collector_time} | "

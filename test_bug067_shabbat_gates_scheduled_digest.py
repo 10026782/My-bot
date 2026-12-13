@@ -53,6 +53,7 @@ SCHEDULER_JOB_NAMES = (
     "_job_daily_usage_report",
     "_job_memory_shadow_scan",
     "_job_fcc_loan_auto_step",
+    "_job_neon_backup",
 )
 
 
