@@ -179,7 +179,7 @@ def table_ok(report: dict) -> bool:
     return not result.get("missing_in_neon") and not result.get("different")
 
 
-def format_report(report: dict) -> str:
+def report_text(report: dict) -> str:
     lines = [f"== {report['table']} =="]
     if report.get("error"):
         lines.append(f"  REFUSED: {report['error']}")
@@ -246,7 +246,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         mode = "APPLY" if args.apply else "DRY RUN (nothing written)"
         print(f"airtable -> neon copy: {mode}")
         for report in reports:
-            print(format_report(report))
+            print(report_text(report))
     return 0 if all(table_ok(r) for r in reports) or not args.apply else 1
 
 

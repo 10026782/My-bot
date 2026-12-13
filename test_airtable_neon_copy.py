@@ -136,12 +136,12 @@ chk("a schema failure only adds a note", "schema_error" in report and report["be
 att = [rec(1, {"Files": [{"url": "u"}]}), rec(2, {"Files": []}), rec(3, {"A": 1})]
 report = copy.run_table("T", apply=False, **Fake(att, schema=schema).kw())
 chk("records with files are counted", report["attachment_records"] == 1)
-text = copy.format_report(report)
+text = copy.report_text(report)
 chk("report text names the frozen, link and attachment fields",
     "frozen" in text and "Client" in text and "URLs expire" in text)
 chk("report text never prints field values", "u'" not in text and "'url'" not in text)
 
-refusal = copy.format_report(copy.run_table("T", apply=True, **Fake(src, routed=True).kw()))
+refusal = copy.report_text(copy.run_table("T", apply=True, **Fake(src, routed=True).kw()))
 chk("refusal text says so", "REFUSED" in refusal)
 
 
