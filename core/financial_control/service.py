@@ -17,6 +17,7 @@ from datetime import date, timedelta
 
 from airtable_schema import CashflowRuleFields, CommuteTripFields, FinEventFields, FinGoalFields, FundingPlanFields, GoalAllocationFields, LoanFields, Tables
 from core import data_access_policy as policy
+from core import query_contract as _q
 from core.financial_control import assets as fcc_assets, calc, cashflow as fcc_cashflow, amortization as fcc_amortization, commute as fcc_commute, loans as fcc_loans, loan_timeline as fcc_loan_timeline, refinance as fcc_refinance
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,12 @@ def _read(table: str, formula: str = "") -> list[dict]:
     rows = list_records(table, formula, max_records=_ROW_LIMIT.get(), paginate=True)
     read_cache.put(key, rows, read_cache.read_ttl())
     return rows
+
+
+def _in_neon(table: str) -> bool:
+    """True when the gateway serves ``table`` from Neon (``NEON_TABLES``): a hand-built Airtable formula has no SQL translation there and fails closed."""
+    from tools.airtable_gateway import is_neon_table
+    return is_neon_table(table)
 
 
 def _record_fields(table: str, record_id: str) -> dict:
@@ -80,6 +87,10 @@ def my_events(identity, imported: str = "exclude", since: date | None = None) ->
     if since is not None and imported == "only":
         clauses.append(f"IS_AFTER({{{F.OCCURRED_AT}}},'{(since - timedelta(days=1)).isoformat()}')")
     formula = clauses[0] if len(clauses) == 1 else f"AND({','.join(clauses)})" if clauses else ""
+    if _in_neon(Tables.FIN_EVENTS):
+        # AIRTABLE-EXIT stage 3: Neon has no translation for LEFT(), so only the date bound goes to the store (as a provider-neutral Query) and the
+        # import rule is applied below in code, exactly as it already is for Airtable. Airtable keeps the formula above unchanged.
+        formula = _q.after(F.OCCURRED_AT, (since - timedelta(days=1)).isoformat()) if since is not None and imported == "only" else ""
     ctx = wide_reads() if imported != "exclude" else contextlib.nullcontext()
     with ctx:
         records = policy.filter_records(Tables.FIN_EVENTS, _read(Tables.FIN_EVENTS, formula), identity)
@@ -480,7 +491,8 @@ def my_commute_settings(identity) -> list[dict]:
 
 def my_commute_trips(identity, since: date | None = None) -> list[dict]:
     """The caller's own Commute Trips rows, optionally only those on / after ``since`` (owner-scoped; a denied identity propagates)."""
-    formula = f"IS_AFTER({{{CommuteTripFields.TRIP_DATE}}},'{(since - timedelta(days=1)).isoformat()}')" if since else ""
+    # A provider-neutral Query: Airtable renders it as IS_AFTER({Trip Date}, '<day before>'), the Neon store as the same SQL comparison.
+    formula = _q.after(CommuteTripFields.TRIP_DATE, (since - timedelta(days=1)).isoformat()) if since else ""
     return policy.filter_records(Tables.COMMUTE_TRIPS, _read(Tables.COMMUTE_TRIPS, formula), identity)
 
 

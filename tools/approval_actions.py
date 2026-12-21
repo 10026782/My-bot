@@ -509,20 +509,17 @@ def _existing_batch_keys(table: str, records: list[dict], identity) -> set[str]:
     """What the OWNER already has (so a retried chunk never writes twice): idempotency keys (events) / row keys and exact matches (rules)."""
     from airtable_schema import CashflowRuleFields as CR, FinEventFields as EF, Tables
     from core import data_access_policy
-    from tools.airtable_gateway import escape_formula_value
+    from core.query_contract import any_of, equals
     from tools.airtable_read_adapter import list_records
+    # Provider-neutral Queries (AIRTABLE-EXIT stage 3): Airtable renders OR({key}='v', ...) exactly as the old hand-built formula; the Neon store
+    # translates the same intent to SQL instead of failing closed on a formula string.
     if table == Tables.FIN_EVENTS:
         keys = [r["Idempotency Key"] for r in records]
-        formula = "OR(" + ",".join(f"{{{EF.IDEMPOTENCY_KEY}}}='{escape_formula_value(k)}'" for k in keys) + ")"
+        formula = any_of(*(equals(EF.IDEMPOTENCY_KEY, k) for k in keys))
         found = list_records(table, formula, max_records=len(keys) + 5, paginate=True)
         return {str((f.get("fields") or {}).get(EF.IDEMPOTENCY_KEY) or "") for f in data_access_policy.filter_records(table, found, identity)}
-    terms = []
-    for r in records:
-        if r.get("Row Key"):
-            terms.append(f"{{{CR.ROW_KEY}}}='{escape_formula_value(r['Row Key'])}'")
-        else:
-            terms.append(f"{{{CR.MATCH}}}='{escape_formula_value(r['Match'])}'")
-    found = list_records(table, "OR(" + ",".join(terms) + ")", max_records=len(records) * 3 + 5, paginate=True)
+    terms = [equals(CR.ROW_KEY, r["Row Key"]) if r.get("Row Key") else equals(CR.MATCH, r["Match"]) for r in records]
+    found = list_records(table, any_of(*terms), max_records=len(records) * 3 + 5, paginate=True)
     out = set()
     for rec in data_access_policy.filter_records(table, found, identity):
         f = rec.get("fields") or {}
@@ -535,10 +532,10 @@ def _existing_event_rows(records: list[dict], identity) -> dict[str, dict]:
     import did not know (the card's billing date, the instalments label) on the row that is already there."""
     from airtable_schema import FinEventFields as EF, Tables
     from core import data_access_policy
-    from tools.airtable_gateway import escape_formula_value
+    from core.query_contract import any_of, equals
     from tools.airtable_read_adapter import list_records
     keys = [r["Idempotency Key"] for r in records]
-    formula = "OR(" + ",".join(f"{{{EF.IDEMPOTENCY_KEY}}}='{escape_formula_value(k)}'" for k in keys) + ")"
+    formula = any_of(*(equals(EF.IDEMPOTENCY_KEY, k) for k in keys))   # provider-neutral: same OR({key}='v', ...) on Airtable, SQL on Neon
     found = list_records(Tables.FIN_EVENTS, formula, max_records=len(keys) + 5, paginate=True)
     out = {}
     for rec in data_access_policy.filter_records(Tables.FIN_EVENTS, found, identity):
