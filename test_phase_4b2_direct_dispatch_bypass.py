@@ -346,7 +346,7 @@ print("\n── Test 8: receipt approved_by is the approver, not the requester �
 # core/action_gateway.py's BUG-C89-APPROVAL-IDENTITY design) — here that's
 # _manager_identity() ("manager_1"). The APPROVER is a different person
 # entirely, proven only via a real PostgreSQL claim.
-_, creates8, _ = _run_dispatch(
+result8, creates8, _ = _run_dispatch(
     trusted_source="tma_api",
     execution_context={
         "contract_id": _REAL_CONTRACT_ID, "approved_by": _REAL_APPROVER,
@@ -355,24 +355,21 @@ _, creates8, _ = _run_dispatch(
     claim=_real_claim(),
 )
 
-# Find the receipt write (Interaction Log "[TMA receipt] ..." create call).
-receipt_calls = [c for c in creates8 if c["table"] != "Leads"]
-chk("Test8: a receipt write occurred", len(receipt_calls) >= 1)
-if receipt_calls:
-    import json as _json
-    found_approved_by = None
-    for c in receipt_calls:
-        for v in c["fields"].values():
-            if isinstance(v, str) and '"approved_by"' in v:
-                try:
-                    parsed = _json.loads(v)
-                    found_approved_by = parsed.get("approved_by")
-                except (TypeError, ValueError):
-                    pass
-    chk("Test8: receipt approved_by == the verified claim's claimant (owner_1)",
-        found_approved_by == _REAL_APPROVER)
-    chk("Test8: receipt approved_by is NOT the frozen requester (manager_1)",
-        found_approved_by != "manager_1" and found_approved_by != "boss_hq:manager_1")
+# The receipt lives in the result's evidence (persisted with the
+# ActionContract). Since 21/12/2026 there is no separate "[TMA receipt]"
+# Interaction Log row: Airtable always rejected it (422 on Interaction Date).
+receipt8 = ((result8 or {}).get("evidence") or {}).get("receipt") or {}
+chk("Test8: the result evidence carries a receipt", bool(receipt8))
+found_approved_by = receipt8.get("approved_by")
+chk("Test8: receipt approved_by == the verified claim's claimant (owner_1)",
+    found_approved_by == _REAL_APPROVER)
+chk("Test8: receipt approved_by is NOT the frozen requester (manager_1)",
+    found_approved_by != "manager_1" and found_approved_by != "boss_hq:manager_1")
+receipt_rows8 = [
+    c for c in creates8
+    if any(isinstance(v, str) and v.startswith("[TMA receipt]") for v in c["fields"].values())
+]
+chk("Test8: no separate [TMA receipt] Interaction Log row is written", receipt_rows8 == [])
 
 
 # ══════════════════════════════════════════════════════════════════

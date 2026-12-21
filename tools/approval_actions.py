@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import logging
 
@@ -611,22 +610,12 @@ def _tma_write_many(table, records, identity, action, requested_by, audit_action
         }, source="tma_write_audit")
     except Exception as exc:
         logger.warning("[approval_actions] tma_write post_many audit failed: %s", exc)
+    # הקבלה נשמרת רק ב-evidence (שנשמר עם ה-ActionContract). שורת "[TMA receipt]"
+    # נפרדת ב-Interaction Log בוטלה ב-21/12/2026: איירטייבל דחה אותה תמיד (422 על
+    # Interaction Date), כך שאף קבלה לא נשמרה מעולם, והמידע כבר נמצא בשורת ה-audit וב-evidence.
     receipt = {"action": action, "table": table, "created": created, "skipped_existing": skipped, "backfilled": backfilled, "requested_by": requested_by or "unknown",
                "approved_by": approved_by, "status": "executed", "timestamp": now}
-    receipt_warning = ""
-    try:
-        rec = airtable_create(Tables.INTERACTION_LOG, {
-            InteractionLogFields.TITLE: f"[TMA receipt] {action}", InteractionLogFields.SUMMARY: json.dumps(receipt, ensure_ascii=False),
-            InteractionLogFields.TIMESTAMP: now, InteractionLogFields.PARTICIPANTS: approved_by,
-            InteractionLogFields.KEY_INSIGHTS: f"executed {table} +{created}",
-        }, source="tma_write_receipt")
-        if not rec:
-            receipt_warning = "receipt persistence failed: Interaction Log write returned no record"
-    except Exception as exc:
-        receipt_warning = f"receipt persistence failed: {type(exc).__name__}"
     evidence = {"table": table, "created": created, "skipped_existing": skipped, "backfilled": backfilled, "record_ids": ids, "receipt": receipt}
-    if receipt_warning:
-        evidence["receipt_warning"] = receipt_warning
     return _tool_result(ok=True, tool="tma_write", external_id=ids[0] if ids else "", evidence=evidence,
                         user_message=f"✅ נכתבו {created} רשומות ({skipped} כבר היו" + (f", {backfilled} עודכנו" if backfilled else "") + ")")
 
@@ -650,7 +639,8 @@ def tma_write(
     op: "post" (create) or "patch" (update). table must be in the allowlist.
     Mirrors tma_api.py's former _execute_tma_write() behavior exactly (same
     allowlist check, same Leads select-field cleaning, same Interaction Log
-    audit write, same receipt shape + best-effort persistence) — only the
+    audit write, same receipt shape; the receipt now lives only in the
+    returned evidence, see the note below) — only the
     outer envelope changed, from a raw {"ok": ...} dict to the C53-A
     structured contract every other dispatcher tool returns.
 
@@ -799,7 +789,9 @@ def tma_write(
     except Exception as exc:
         logger.warning("[approval_actions] tma_write audit failed for '%s': %s", audit_action or action, exc)
 
-    # Receipt — mirrors tma_api.py::_receipt()/_persist_receipt() exactly.
+    # Receipt — נשמרת רק ב-evidence (שנשמר עם ה-ActionContract). שורת
+    # "[TMA receipt]" נפרדת ב-Interaction Log בוטלה ב-21/12/2026: איירטייבל דחה
+    # אותה תמיד (422 על Interaction Date), כך שאף קבלה לא נשמרה מעולם.
     receipt = {
         "action": action,
         "table": table,
@@ -809,27 +801,8 @@ def tma_write(
         "status": "executed",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    receipt_warning = ""
-    try:
-        rec = airtable_create(Tables.INTERACTION_LOG, {
-            InteractionLogFields.TITLE:   f"[TMA receipt] {receipt['action']}",
-            InteractionLogFields.SUMMARY: json.dumps(receipt, ensure_ascii=False),
-            InteractionLogFields.TIMESTAMP: receipt["timestamp"],
-            InteractionLogFields.PARTICIPANTS: receipt["approved_by"],
-            InteractionLogFields.KEY_INSIGHTS: (
-                f"{receipt['status']} {receipt['table']}/{receipt['record_id']}"
-            ).strip(),
-        }, source="tma_write_receipt")
-        if not rec:
-            receipt_warning = "receipt persistence failed: Interaction Log write returned no record"
-            logger.warning("[approval_actions] %s", receipt_warning)
-    except Exception as exc:
-        receipt_warning = f"receipt persistence failed: {type(exc).__name__}"
-        logger.warning("[approval_actions] %s: %s", receipt_warning, exc)
 
     evidence = {"record_id": result_record_id, "table": table, "receipt": receipt}
-    if receipt_warning:
-        evidence["receipt_warning"] = receipt_warning
 
     return _tool_result(
         ok=True,
