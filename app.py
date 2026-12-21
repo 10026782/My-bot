@@ -9542,6 +9542,20 @@ def home():
     return "The Boss is Live v3.0 — CORE_02.6 Router ✅"
 
 
+# Public pages for the Google OAuth consent screen (Branding: home page and
+# privacy policy link). Static HTML, no personal data, no sign-in.
+@app.route("/about")
+def public_about():
+    from core.public_pages import home_page_html
+    return Response(home_page_html(), mimetype="text/html")
+
+
+@app.route("/privacy")
+def public_privacy():
+    from core.public_pages import privacy_page_html
+    return Response(privacy_page_html(), mimetype="text/html")
+
+
 # ══════════════════════════════════════════════════
 # F07 — Voice IVR (Twilio)
 # ══════════════════════════════════════════════════
