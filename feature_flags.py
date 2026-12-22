@@ -181,6 +181,15 @@ AIRTABLE-EXIT stage 1 — Neon backup:
                                  one check a minute after start, then hourly; a check that isn't due
                                  doesn't touch Neon; files never deleted; default OFF
 
+AIRTABLE-EXIT stage 4 — the Airtable "task on outcome change" automation, in code:
+  LEAD_OUTCOME_TASK           - tools/approval_actions.py::tma_write -> core/lead_event_writer.py:
+                                 when an approved Leads patch makes a lead START to match Business
+                                 Outcome = needs_followup / meeting_scheduled, create a Task (title =
+                                 lead Name, Leads link, status ממתין, the lead's Domain / Owner).
+                                 Replaces the Airtable automation "Create Task on Business Outcome
+                                 Change": turn this on and that automation off together, or each change
+                                 makes two tasks; default OFF
+
 PR3A — Airtable Schema Snapshot Archive:
   FEATURE_AIRTABLE_SCHEMA_SNAPSHOT         - scheduler job מייצר snapshot של ה-schema החי
                                  ומעלה JSON+XLSX ל-Tables.SCHEMA_SNAPSHOTS; default OFF.

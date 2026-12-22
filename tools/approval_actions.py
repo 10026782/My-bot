@@ -751,6 +751,11 @@ def tma_write(
     elif op == "patch":
         result_record_id = record_id
         cleaned_fields = _clean_tma_write_fields(table, fields)
+        lead_before = None                                      # AIRTABLE-EXIT stage 4: the Airtable "task on outcome change" automation, in code (LEAD_OUTCOME_TASK)
+        if table == "Leads":
+            from core.lead_event_writer import lead_outcome_task_wanted, read_lead_before_patch
+            if lead_outcome_task_wanted(cleaned_fields):
+                lead_before = read_lead_before_patch(result_record_id)
         if table in (Tables.CONTACTS, "Contacts"):
             import crm
             ok = crm.update_contact(result_record_id, cleaned_fields, source="tma_write")
@@ -768,8 +773,10 @@ def tma_write(
         # set_lead_outcome). Never for Tasks/ProjectsHub/Contacts. Best-effort:
         # a failure here must not affect the already-successful patch above.
         if table == "Leads":
-            from core.lead_event_writer import write_tma_lead_event
+            from core.lead_event_writer import create_lead_outcome_task, lead_outcome_task_wanted, write_tma_lead_event
             write_tma_lead_event(result_record_id, audit_action or action, cleaned_fields)
+            if lead_outcome_task_wanted(cleaned_fields):
+                create_lead_outcome_task(result_record_id, lead_before, cleaned_fields)
     else:
         return _tool_result(
             ok=False, tool="tma_write",

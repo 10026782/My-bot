@@ -615,6 +615,7 @@ def _job_daily_game_digest():
         from airtable_schema import (
             Tables, QuestsFields, CoinsLogFields, WorldsFields, WorldStatus, QuestStatus,
         )
+        from core.query_contract import equals
 
         token   = os.environ.get("TELEGRAM_TOKEN", "")
         chat_id = os.environ.get("DIGEST_CHAT_ID", "")
@@ -626,7 +627,7 @@ def _job_daily_game_digest():
         week_str = (today - timedelta(days=today.weekday())).isoformat()
 
         # ── Active World ──────────────────────────────────────────────
-        worlds = _at_list(Tables.WORLDS, f"{{{WorldsFields.STATUS}}}='{WorldStatus.ACTIVE}'", max_records=1)
+        worlds = _at_list(Tables.WORLDS, equals(WorldsFields.STATUS, WorldStatus.ACTIVE), max_records=1)
         world_section = ""
         if worlds:
             wf     = record_fields(worlds[0])
@@ -816,6 +817,7 @@ def _job_boss_battle_check():
         from airtable_schema import (
             Tables, QuestsFields, CoinsLogFields, WorldsFields, WorldStatus, QuestStatus,
         )
+        from core.query_contract import equals
 
         token   = os.environ.get("TELEGRAM_TOKEN", "")
         chat_id = os.environ.get("DIGEST_CHAT_ID", "")
@@ -842,7 +844,7 @@ def _job_boss_battle_check():
         log_recs    = _at_list(Tables.COINS_LOG, "", max_records=500)
         total_coins = sum(int(record_fields(r).get(CoinsLogFields.COINS, 0) or 0) for r in log_recs)
 
-        worlds = _at_list(Tables.WORLDS, f"{{{WorldsFields.STATUS}}}='{WorldStatus.ACTIVE}'", max_records=1)
+        worlds = _at_list(Tables.WORLDS, equals(WorldsFields.STATUS, WorldStatus.ACTIVE), max_records=1)
         world_section = ""
         if worlds:
             wf     = record_fields(worlds[0])
