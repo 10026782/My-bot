@@ -896,11 +896,12 @@ def cmd_coins(msg):
     try:
         from tma_api import _at_list, record_fields
         from airtable_schema import Tables, CoinsLogFields, WorldsFields, WorldStatus
+        from core.query_contract import equals
 
         log_recs    = _at_list(Tables.COINS_LOG, "", max_records=500)
         total_coins = sum(int(record_fields(r).get(CoinsLogFields.COINS, 0) or 0) for r in log_recs)
 
-        worlds = _at_list(Tables.WORLDS, f"{{{WorldsFields.STATUS}}}='{WorldStatus.ACTIVE}'", max_records=1)
+        worlds = _at_list(Tables.WORLDS, equals(WorldsFields.STATUS, WorldStatus.ACTIVE), max_records=1)
         world_section = ""
         if worlds:
             wf     = record_fields(worlds[0])

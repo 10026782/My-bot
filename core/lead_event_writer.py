@@ -120,3 +120,101 @@ def write_tma_lead_event(
             lead_id, action, e,
         )
         return False
+
+
+# ── AIRTABLE-EXIT stage 4: the "Create Task on Business Outcome Change" ──
+# Airtable automation, in code. The automation (wfldKagGSXAzZpTju) creates a
+# Task linked to the lead, titled with the lead's Name, when a lead STARTS to
+# match Business Outcome = needs_followup or meeting_scheduled. A Task created
+# by Airtable never reaches Neon once Tasks moves there, so the same rule runs
+# here, behind LEAD_OUTCOME_TASK (default off). Turn the flag on and the
+# Airtable automation off together, or each outcome change makes two tasks.
+
+LEAD_OUTCOME_TASK_FLAG = "LEAD_OUTCOME_TASK"
+LEAD_OUTCOME_TASK_OUTCOMES = frozenset({"needs_followup", "meeting_scheduled"})
+
+
+def _outcome_key(value) -> str:
+    return value.strip().lower() if isinstance(value, str) else ""
+
+
+def lead_outcome_task_wanted(applied_fields: dict) -> bool:
+    """True when the flag is on and this Leads patch sets a trigger outcome."""
+    try:
+        from airtable_schema import LeadFields
+        from feature_flags import is_enabled
+
+        if not is_enabled(LEAD_OUTCOME_TASK_FLAG):
+            return False
+        return _outcome_key((applied_fields or {}).get(LeadFields.OUTCOME)) in LEAD_OUTCOME_TASK_OUTCOMES
+    except Exception as e:
+        logger.error("[LeadOutcomeTask] flag check failed: %s", e)
+        return False
+
+
+def read_lead_before_patch(lead_id: str) -> dict | None:
+    """The lead's fields before the patch, or None when they can't be read."""
+    try:
+        from tools.airtable_read_adapter import get_record_fields
+
+        return dict(get_record_fields("Leads", lead_id) or {})
+    except Exception as e:
+        logger.error("[LeadOutcomeTask] could not read lead=%s before the patch: %s", lead_id, e)
+        return None
+
+
+def create_lead_outcome_task(lead_id: str, before: dict | None, applied_fields: dict) -> str | None:
+    """Create the follow-up Task once the Leads patch has succeeded.
+
+    Like the Airtable automation, only when the lead starts to match: the
+    outcome before the patch was not a trigger outcome and the patched one is.
+    When the lead could not be read before the patch, no task is created
+    (an ERROR is logged): a missing task can be added by hand, a duplicate
+    every time the outcome is saved again cannot be told apart.
+
+    Fields: title = the lead's Name (else its id), the Leads link, status
+    "ממתין", and the lead's Domain and Owner when it has them.
+    Never raises; returns the new Task id or None.
+    """
+    try:
+        from airtable_schema import LeadFields, Tables, TaskFields
+        from core.task_writer import prepare_task_create
+        from tma_api import _TASK_DOMAIN_OPTIONS, _normalize_task_domain, record_id, relation_payload, relation_refs
+        from tools.airtable_gateway import airtable_create
+
+        new_outcome = _outcome_key((applied_fields or {}).get(LeadFields.OUTCOME))
+        if new_outcome not in LEAD_OUTCOME_TASK_OUTCOMES:
+            return None
+        if before is None:
+            logger.error(
+                "[LeadOutcomeTask] lead=%s outcome=%s: previous outcome unknown, no task created",
+                lead_id, new_outcome,
+            )
+            return None
+        if _outcome_key(before.get(LeadFields.OUTCOME)) in LEAD_OUTCOME_TASK_OUTCOMES:
+            return None
+
+        name = before.get(LeadFields.NAME)
+        title = name.strip() if isinstance(name, str) and name.strip() else lead_id
+        fields = {
+            TaskFields.NAME: title,
+            TaskFields.STATUS: "ממתין",
+            TaskFields.LEAD_LINK: relation_payload(lead_id),
+        }
+        domain = _normalize_task_domain(before.get(LeadFields.DOMAIN) or "") if isinstance(before.get(LeadFields.DOMAIN), str) else ""
+        if domain in _TASK_DOMAIN_OPTIONS:                    # an exact Tasks.Domain option only (typecast is off)
+            fields[TaskFields.DOMAIN] = domain
+        owner = relation_refs(before.get(LeadFields.OWNER, []))
+        if owner:
+            fields[TaskFields.OWNER] = relation_payload(owner)
+
+        rec = airtable_create(Tables.TASKS, prepare_task_create(fields), source="lead_outcome_task")
+        if not rec:
+            logger.error("[LeadOutcomeTask] task create failed: lead=%s outcome=%s", lead_id, new_outcome)
+            return None
+        task_id = record_id(rec) or ""
+        logger.info("[LeadOutcomeTask] created task=%s for lead=%s outcome=%s", task_id, lead_id, new_outcome)
+        return task_id or None
+    except Exception as e:
+        logger.error("[LeadOutcomeTask] error for lead=%s: %s", lead_id, e)
+        return None
