@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from airtable_schema import LeadFields, Tables, InteractionLogFields
 from feature_flags import is_enabled
-from tools.airtable_gateway import escape_formula_value
+from core.query_contract import equals
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,8 @@ def _find_by_external_id(external_id: str) -> str | None:
         return None
     try:
         get_records = _airtable_get(structured=True)
-        safe_external_id = escape_formula_value(external_id)
         records = get_records(
-            Tables.LEADS, f"{{{LeadFields.EXTERNAL_ID}}}='{safe_external_id}'", max_records=1
+            Tables.LEADS, equals(LeadFields.EXTERNAL_ID, external_id), max_records=1
         )
         if not records or not isinstance(records[0], dict):
             return None
@@ -61,9 +60,8 @@ def _find_by_sender(sender_id: str) -> str | None:
         return None
     try:
         get_records = _airtable_get(structured=True)
-        safe_sender_id = escape_formula_value(sender_id)
         records = get_records(
-            Tables.LEADS, f"{{{LeadFields.SENDER_ID}}}='{safe_sender_id}'", max_records=1
+            Tables.LEADS, equals(LeadFields.SENDER_ID, sender_id), max_records=1
         )
         if not records or not isinstance(records[0], dict):
             return None

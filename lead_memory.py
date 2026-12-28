@@ -155,7 +155,7 @@ class LeadMemory:
         try:
             from tools.airtable_tools import airtable_get_records  # type: ignore
             from airtable_schema import Tables, LeadFields               # type: ignore
-            from tools.airtable_gateway import escape_formula_value      # type: ignore
+            from core.query_contract import equals                         # type: ignore
             from core.lead_service import update_lead_fields
             from identity import Identity, Role
 
@@ -172,10 +172,9 @@ class LeadMemory:
                 fields[LeadFields.SUMMARY] = state.summary
 
             if not state.record_id:
-                safe_memory_key = escape_formula_value(state.memory_key)
                 records = airtable_get_records(
                     Tables.LEADS,
-                    f"{{{LeadFields.MEMORY_KEY}}}='{safe_memory_key}'",
+                    equals(LeadFields.MEMORY_KEY, state.memory_key),
                     max_records=1,
                 )
                 if records:

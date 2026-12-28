@@ -130,7 +130,7 @@ def recover_blocked_lead_payload(identity, domain: str = "general") -> bool:
     try:
         from airtable_schema import LeadFields, Tables
         from tools.airtable_read_adapter import list_records
-        from tools.airtable_gateway import escape_formula_value
+        from core.query_contract import equals
         from core.action_result import ActionResult
 
         # תיקון תאימות: זהה ל-lead_capture.capture_inbound_lead — domain="general"
@@ -142,9 +142,8 @@ def recover_blocked_lead_payload(identity, domain: str = "general") -> bool:
         )
 
         # מצא את הליד שנוצר באותו request
-        safe_memory_key = escape_formula_value(memory_key)
         records = list_records(
-            Tables.LEADS, f"{{{LeadFields.MEMORY_KEY}}}='{safe_memory_key}'", max_records=1
+            Tables.LEADS, equals(LeadFields.MEMORY_KEY, memory_key), max_records=1
         )
         if not records or not isinstance(records[0], dict):
             logger.info("[LeadBuffer] recovery: no lead found for %s — skipping", memory_key)

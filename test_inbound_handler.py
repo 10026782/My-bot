@@ -40,6 +40,10 @@ def run() -> bool:
         return "📭 אין רשומות"
 
     def fake_airtable_get_records(table, formula, max_records=None):
+        # The lookups pass a Query (AIRTABLE-EXIT stage 5); match on the
+        # Airtable formula it renders to, exactly as before.
+        from tools.airtable_read_adapter import render_query
+        formula = render_query(formula)
         if "external_id" in formula:
             return [
                 {"id": rec_id, "fields": {}}

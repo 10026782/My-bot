@@ -39,7 +39,7 @@ from core.business_draft import (
     serialize_business_draft,
 )
 from tma_api import record_fields, record_id as provider_record_id, relation_payload
-from tools.airtable_gateway import escape_formula_value
+from core.query_contract import Query, all_of, equals
 
 logger = logging.getLogger(__name__)
 
@@ -869,17 +869,18 @@ class PersistentSessionStore:
         return parsed
 
     @staticmethod
-    def _lookup_formula(sender: str, channel: str = "") -> str:
+    def _lookup_formula(sender: str, channel: str = "") -> Query:
         """BUG-SESSION-DUP: channel-scoped when known — a same-sender row on
         another channel must never match. Falls back to the original
         Sender-ID-only formula when `channel` isn't supplied, exactly
         preserving lookup behavior for legacy callers/records that predate
         this fix (see _canonical_session_key()'s docstring)."""
-        safe_sender = escape_formula_value(sender)
+        # AIRTABLE-EXIT stage 5: a Query, not a formula string, so the same
+        # lookup also runs on Neon (NEON_TABLES); for Airtable it renders to
+        # exactly the formula this returned before (values escaped there).
         if channel:
-            safe_channel = escape_formula_value(str(channel))
-            return f"AND({{{SF.SENDER_ID}}}='{safe_sender}', {{{SF.CHANNEL}}}='{safe_channel}')"
-        return f"{{{SF.SENDER_ID}}}='{safe_sender}'"
+            return all_of(equals(SF.SENDER_ID, sender), equals(SF.CHANNEL, str(channel)))
+        return equals(SF.SENDER_ID, sender)
 
     @staticmethod
     def _log_duplicate_detected(sender: str, records: list[dict]) -> None:

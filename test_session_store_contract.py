@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 from airtable_schema import SessionsFields as SF, Tables
 from session_store import PersistentSessionStore, _new_session
 from tools import airtable_tools
+from core.query_contract import equals
+from tools.airtable_read_adapter import render_query
 
 
 SENDER = "7228089151"
@@ -38,9 +40,9 @@ def test_multiple_structured_records_select_existing_and_normalize_sender() -> N
     assert selected == "recSESSION00"
     assert found_count == 3
     assert reason == "patch_existing"
-    lookup.assert_called_once_with(
-        Tables.SESSIONS, f"{{{SF.SENDER_ID}}}='{SENDER}'"
-    )
+    lookup.assert_called_once_with(Tables.SESSIONS, equals(SF.SENDER_ID, SENDER))
+    # The Query renders to the same Airtable formula the lookup always used.
+    assert render_query(lookup.call_args.args[1]) == f"{{{SF.SENDER_ID}}}='{SENDER}'"
 
 
 def test_seventeen_duplicates_patch_existing_and_never_post(caplog) -> None:

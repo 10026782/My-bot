@@ -12,7 +12,7 @@ from airtable_schema import LeadFields, LeadEventFields, LeadEventType, Tables
 from feature_flags import is_enabled
 from core.action_result import ActionResult, ClaimType
 from core.lead_service import LeadPayload, create_lead
-from tools.airtable_gateway import escape_formula_value
+from core.query_contract import equals
 
 logger = logging.getLogger(__name__)
 
@@ -194,10 +194,9 @@ def capture_inbound_lead(
     try:
         from tools.airtable_read_adapter import list_records
 
-        safe_memory_key = escape_formula_value(memory_key)
         records = list_records(
             Tables.LEADS,
-            f"{{{LeadFields.MEMORY_KEY}}}='{safe_memory_key}'",
+            equals(LeadFields.MEMORY_KEY, memory_key),
             max_records=1,
         )
         if not isinstance(records, list):

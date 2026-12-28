@@ -106,6 +106,10 @@ def test_same_sender_different_channel_never_reused_by_write_path():
     captured_formula = {}
 
     def fake_get_records(table, formula):
+        # The lookup is a Query (AIRTABLE-EXIT stage 5); check the Airtable
+        # formula it renders to, which is what Airtable itself would filter on.
+        from tools.airtable_read_adapter import render_query
+        formula = render_query(formula)
         captured_formula["formula"] = formula
         # A real Airtable AND(Sender, Channel) filter would return [] here
         # since none of the fixture rows are Channel=telegram.
