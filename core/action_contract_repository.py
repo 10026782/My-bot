@@ -28,16 +28,15 @@ import time
 from typing import TYPE_CHECKING
 
 from airtable_schema import ActionContractsFields, Tables
+from core.query_contract import all_of, equals
 from tools.airtable_gateway import (
     AirtableLookupError,
     at_get_by_field,
     at_list_by_formula,
     at_upsert,
     airtable_patch,
+    is_neon_table,
 )
-# escape_formula_value is airtable_gateway's own sanctioned formula-value
-# escaping helper (see its docstring) — reused here rather than duplicated.
-from tools.airtable_gateway import escape_formula_value
 
 if TYPE_CHECKING:
     from core.action_gateway import ActionContract
@@ -342,12 +341,18 @@ class ActionContractRepository:
         # repository יישאר שמיש גם בסקריפטי-התחזוקה העצמאיים שלו.
         from core.approval_turn_metrics import record_action_contract_read
         record_action_contract_read()
-        formula = (
-            f"AND({{{ActionContractsFields.CANONICAL_USER_ID}}}='{escape_formula_value(canonical_user_id)}', "
-            f"{{{ActionContractsFields.STATUS}}}='pending')"
+        # A Query, not a hand-built formula: on a NEON_TABLES table the
+        # gateway turns it into SQL; on Airtable it is rendered to the same
+        # AND({canonical_user_id}='…', {status}='pending') formula as before.
+        query = all_of(
+            equals(ActionContractsFields.CANONICAL_USER_ID, canonical_user_id),
+            equals(ActionContractsFields.STATUS, "pending"),
         )
+        if not is_neon_table(Tables.ACTION_CONTRACTS):
+            from tools.airtable_read_adapter import render_query  # lazy: read adapter imports the gateway
+            query = render_query(query)
         try:
-            records = at_list_by_formula(Tables.ACTION_CONTRACTS, formula)
+            records = at_list_by_formula(Tables.ACTION_CONTRACTS, query)
         except AirtableLookupError as exc:
             logger.warning(
                 "[ActionContractRepository] find_pending_by_canonical_user(%s) store unreachable: %s",
